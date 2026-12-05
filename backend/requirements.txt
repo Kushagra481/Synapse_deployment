@@ -1,0 +1,43 @@
+# Web API
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+python-multipart==0.0.12
+
+# Database and migrations
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.0
+psycopg2-binary==2.9.10
+
+# Graph storage
+neo4j==5.26.0
+
+# Validation and configuration
+pydantic==2.11.7
+pydantic-settings==2.6.1
+python-dotenv==1.0.1
+
+# HTTP, logging, and Git utilities
+httpx==0.28.1
+structlog==24.4.0
+gitpython==3.1.43
+
+# Code parsing and vector search (future repository ingestion)
+tree-sitter==0.23.2
+tree-sitter-python==0.23.6
+tree-sitter-javascript==0.23.1
+tree-sitter-typescript==0.23.2
+tree-sitter-java==0.23.5
+tree-sitter-cpp==0.23.4
+openai==1.58.1
+numpy==2.2.0
+pgvector==0.3.6
+
+# MCP integration
+mcp==1.28.1
+
+# Tests
+pytest==8.3.4
+pytest-asyncio==0.24.0
+pytest-cov==6.0.0
+aiosqlite==0.20.0

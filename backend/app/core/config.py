@@ -1,0 +1,122 @@
+"""
+ContextOS — Application Settings
+
+Uses Pydantic BaseSettings for environment variable loading.
+All configuration comes from the .env file or environment variables.
+"""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from typing import List
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Central configuration object. All values are sourced from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # ── Application ───────────────────────────────────────────────────────────
+    APP_NAME: str = "ContextOS"
+    APP_VERSION: str = "0.1.0"
+    APP_ENV: str = "development"
+    APP_DEBUG: bool = False
+    SECRET_KEY: str = Field(default="")
+    AUTH_ENABLED: bool = True
+    AUTH_USERNAME: str = ""
+    AUTH_PASSWORD_HASH: str = ""
+    AUTH_USERS_JSON: str = ""
+    AUTH_TOKEN_TTL_SECONDS: int = 28800
+
+    # ── PostgreSQL ────────────────────────────────────────────────────────────
+    # Keep credentials out of source defaults; deployments provide this through
+    # DATABASE_URL (Docker Compose also injects it from the environment).
+    DATABASE_URL: str = Field(default="postgresql+asyncpg://localhost:5432/contextos")
+    # Sync URL for Alembic migrations (asyncpg → psycopg2)
+    @property
+    def DATABASE_URL_SYNC(self) -> str:
+        return self.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
+
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_TIMEOUT: int = 30
+
+    # ── Neo4j ─────────────────────────────────────────────────────────────────
+    NEO4J_URI: str = "bolt://localhost:7687"
+    NEO4J_USER: str = "neo4j"
+    NEO4J_PASSWORD: str = ""
+    NEO4J_DATABASE: str = "neo4j"
+
+    # ── Embeddings ────────────────────────────────────────────────────────────
+    EMBEDDING_PROVIDER: str = "openai"   # openai | ollama | none
+    OPENAI_API_KEY: str = ""
+    EMBEDDING_MODEL: str = "text-embedding-3-small"
+    EMBEDDING_DIMENSION: int = 1536
+    EMBEDDINGS_ALLOW_SOURCE_UPLOAD: bool = False
+    EMBEDDING_BATCH_SIZE: int = 64
+    MAX_EMBEDDINGS_PER_INDEX: int = 1000
+
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    GRAPH_SYNC_ENABLED: bool = True
+
+    # ── LLM ──────────────────────────────────────────────────────────────────
+    LLM_PROVIDER: str = "openai"          # openai | anthropic | gemini | ollama
+    LLM_MODEL: str = "gpt-4o-mini"
+    ANTHROPIC_API_KEY: str = ""
+    GEMINI_API_KEY: str = ""
+    TYPESAFE_API_KEY: str = ""
+    JEV_ALLOW_SOURCE_UPLOAD: bool = False
+
+    # ── CORS ──────────────────────────────────────────────────────────────────
+    CORS_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000"]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, v: str | List[str]) -> List[str]:
+        if isinstance(v, str):
+            return [origin.strip() for origin in v.split(",")]
+        return v
+
+    # ── Repository Storage ────────────────────────────────────────────────────
+    REPO_CACHE_DIR: str = ".repo_cache"
+    MAX_FILE_SIZE_BYTES: int = 524288  # 512 KB
+    MAX_INDEXED_FILES: int = 10000
+    MAX_INDEXED_TOTAL_BYTES: int = 104857600  # 100 MB per indexing run
+    # Comma-separated absolute/relative roots that local indexing is allowed to read.
+    REPO_ALLOWED_ROOTS: str = ".repo_cache"
+
+    # ── Logging ───────────────────────────────────────────────────────────────
+    LOG_LEVEL: str = "INFO"
+    LOG_FORMAT: str = "json"  # json | text
+
+    # ── Security ─────────────────────────────────────────────────────────────
+    # Files/patterns to never index (security-sensitive)
+    EXCLUDED_PATTERNS: List[str] = [
+        ".env", ".env.*", "*.pem", "*.key", "*.cert",
+        "credentials", "*secret*", "*password*", "*token*",
+        ".git", "node_modules", "__pycache__", "venv", ".venv",
+        "dist", "build", "target",
+    ]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return a cached singleton Settings instance."""
+    return Settings()
+
+
+settings = get_settings()
+
+
+def is_test_runtime() -> bool:
+    """Only enable test-only behavior while a pytest test is actively running."""
+    return settings.APP_ENV == "test" and bool(os.getenv("PYTEST_CURRENT_TEST"))
