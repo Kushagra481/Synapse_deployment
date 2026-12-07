@@ -55,6 +55,52 @@ function PasswordForm({ addToast }) {
   </form>
 }
 
+const policyLabels = {
+  audit_events: 'Audit events',
+  deleted_memory_facts: 'Deleted memory facts',
+  session_artifacts: 'Session diffs and test runs',
+  index_jobs: 'Indexing job history',
+  invitations: 'Expired invitations',
+  password_resets: 'Expired reset codes',
+  orphaned_clones: 'Clones of deleted repositories',
+}
+
+function RetentionPanel({ addToast }) {
+  const [status, setStatus] = useState(null)
+  const [running, setRunning] = useState(false)
+  const [confirm, confirmDialog] = useConfirm()
+  const load = () => api.admin.retention().then(setStatus).catch(error => addToast(error.message, 'error'))
+  useEffect(() => { load() }, [])
+  const due = status ? Object.values(status.preview).reduce((sum, item) => sum + (item.matched || 0), 0) : 0
+  const runNow = async () => {
+    if (!await confirm({ title: 'Apply retention now?', message: `${due} item${due === 1 ? '' : 's'} past the configured windows will be permanently deleted.`, detail: 'This cannot be undone.', confirmLabel: 'Delete permanently', danger: true })) return
+    setRunning(true)
+    try {
+      const result = await api.admin.runRetention({ dry_run: false })
+      const total = Object.values(result.results).reduce((sum, item) => sum + (item.deleted || 0), 0)
+      addToast(`Retention applied: ${total} item${total === 1 ? '' : 's'} deleted`)
+      await load()
+    } catch (error) { addToast(error.message, 'error') } finally { setRunning(false) }
+  }
+  if (!status) return null
+  return <div className="card" style={{ padding: 20, marginTop: 18 }}>
+    <h2 style={{ fontSize: 16, marginBottom: 4 }}>Data retention</h2>
+    <p className="text-muted" style={{ marginBottom: 14 }}>Windows are set with RETENTION_* variables on the server; 0 keeps data forever. {status.automatic ? `Applied automatically every ${status.interval_hours} h.` : 'No automatic deletion is configured.'}</p>
+    <div className="table-wrap"><table className="data-table">
+      <thead><tr><th>Data</th><th>Window</th><th>Due for deletion</th></tr></thead>
+      <tbody>{status.policies.map(policy => <tr key={policy.key}>
+        <td title={policy.description}>{policyLabels[policy.key] || policy.key}</td>
+        <td>{policy.enabled ? `${policy.days} days` : <span className="text-muted">Keep forever</span>}</td>
+        <td>{status.preview[policy.key]?.matched ?? 0}</td>
+      </tr>)}
+      <tr><td>{policyLabels.orphaned_clones}</td><td><span className="text-muted">Always</span></td><td>{status.preview.orphaned_clones?.matched ?? 0}</td></tr>
+      </tbody>
+    </table></div>
+    <button className="btn btn-danger" style={{ marginTop: 14 }} disabled={running || due === 0} onClick={runNow}>{running ? 'Deleting…' : 'Apply retention now'}</button>
+    {confirmDialog}
+  </div>
+}
+
 function AdminPanel({ me, addToast }) {
   const [accounts, setAccounts] = useState(null)
   const [invitations, setInvitations] = useState([])
@@ -82,6 +128,10 @@ function AdminPanel({ me, addToast }) {
   const deactivate = async account => {
     if (!await confirm({ title: 'Deactivate account?', message: `${account.username} will be signed out and unable to sign in.`, detail: 'Their repositories and memberships are kept. You can reactivate the account later.', confirmLabel: 'Deactivate', danger: true })) return
     run(() => api.admin.deactivate(account.username), 'Account deactivated')
+  }
+  const erase = async account => {
+    if (!await confirm({ title: 'Erase account permanently?', message: `${account.username}'s account, project memberships and reset codes will be deleted, and their name in the audit trail replaced with a pseudonym.`, detail: 'This cannot be undone. Accounts that still own repositories cannot be erased.', confirmLabel: 'Erase account', danger: true })) return
+    run(() => api.admin.erase(account.username), 'Account erased')
   }
   const issueReset = async account => {
     try {
@@ -113,7 +163,7 @@ function AdminPanel({ me, addToast }) {
           <td>{account.source === 'signup' && account.username !== me.username && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {account.is_active
               ? <><button className="btn btn-ghost btn-sm" onClick={() => issueReset(account)}>Reset code</button><button className="btn btn-danger btn-sm" onClick={() => deactivate(account)}>Deactivate</button></>
-              : <button className="btn btn-ghost btn-sm" onClick={() => run(() => api.admin.activate(account.username), 'Account reactivated')}>Reactivate</button>}
+              : <><button className="btn btn-ghost btn-sm" onClick={() => run(() => api.admin.activate(account.username), 'Account reactivated')}>Reactivate</button><button className="btn btn-danger btn-sm" onClick={() => erase(account)}>Erase</button></>}
           </div>}</td>
         </tr>)}</tbody>
       </table></div>
@@ -148,6 +198,7 @@ function AdminPanel({ me, addToast }) {
         </tr>)}</tbody>
       </table></div>}
     </div>
+    <RetentionPanel addToast={addToast} />
     {reveal && <OneTimeCode {...reveal} onClose={() => setReveal(null)} />}
     {confirmDialog}
   </>

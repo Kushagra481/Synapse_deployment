@@ -63,6 +63,9 @@ export const api = {
     invitations: () => req('GET', '/admin/invitations'),
     createInvitation: data => req('POST', '/admin/invitations', data),
     revokeInvitation: id => req('DELETE', '/admin/invitations/' + id),
+    erase: username => req('DELETE', '/admin/accounts/' + encodeURIComponent(username)),
+    retention: () => req('GET', '/admin/retention'),
+    runRetention: data => req('POST', '/admin/retention/run', data),
   },
   repos: {
     list: (skip = 0, limit = 100) => req('GET', '/repositories?skip=' + skip + '&limit=' + limit),

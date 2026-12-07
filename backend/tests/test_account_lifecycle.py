@@ -176,3 +176,43 @@ def test_legacy_tokens_without_issue_time_count_as_oldest(monkeypatch):
         "sub": "old", "exp": json.loads(auth._unb64(payload))["exp"], "iatm": 0
     }
     assert auth.decode_claims(auth.issue_token("new")[0])["iatm"] > 0
+
+
+@pytest.mark.asyncio
+async def test_admin_erases_deactivated_accounts(client, signup_workspace, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "REPO_ALLOWED_ROOTS", str(tmp_path))
+
+    async def graph_disabled(repo_id):
+        return "disabled"
+
+    monkeypatch.setattr("app.api.repositories.delete_repository_graph", graph_disabled)
+    assert (await _signup(client, "henry")).status_code == 201
+    henry = await _login(client, "henry", PASSWORD)
+    admin = await _login(client, "envadmin", ADMIN_PASSWORD)
+    (tmp_path / "henry-repo").mkdir()
+    repo = await client.post(
+        "/repositories",
+        headers=_h(henry),
+        json={"name": "henry-repo", "local_path": str(tmp_path / "henry-repo")},
+    )
+    assert repo.status_code == 201, repo.text
+
+    assert (await client.delete("/admin/accounts/henry", headers=_h(admin))).status_code == 409  # active
+    assert (await client.post("/admin/accounts/henry/deactivate", headers=_h(admin))).status_code == 200
+    refused = await client.delete("/admin/accounts/henry", headers=_h(admin))
+    assert refused.status_code == 409 and "owns 1 repository" in refused.json()["detail"]
+
+    assert (await client.post("/admin/accounts/henry/activate", headers=_h(admin))).status_code == 200
+    henry = await _login(client, "henry", PASSWORD)
+    assert (await client.delete(f"/repositories/{repo.json()['id']}", headers=_h(henry))).status_code == 204
+    assert (await client.post("/admin/accounts/henry/deactivate", headers=_h(admin))).status_code == 200
+
+    erased = await client.delete("/admin/accounts/henry", headers=_h(admin))
+    assert erased.status_code == 200, erased.text
+    assert erased.json()["audit_pseudonym"].startswith("erased-")
+    names = {a["username"] for a in (await client.get("/admin/accounts", headers=_h(admin))).json()["accounts"]}
+    assert "henry" not in names
+
+    # The name can be reused, but tokens issued to the erased account stay invalid.
+    assert (await _signup(client, "henry")).status_code == 201
+    assert (await client.get("/auth/me", headers=_h(henry))).status_code == 401

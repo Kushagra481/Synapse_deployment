@@ -45,6 +45,14 @@ class Settings(BaseSettings):
     # empty means every environment-configured account is an admin.
     AUTH_ADMIN_USERNAMES: str = ""
     AUTH_RESET_CODE_TTL_HOURS: int = 24
+    # Retention windows in days; 0 keeps data forever. Applied every
+    # RETENTION_INTERVAL_HOURS while any window is set, or on demand by an admin.
+    RETENTION_AUDIT_DAYS: int = 0
+    RETENTION_DELETED_FACTS_DAYS: int = 0
+    RETENTION_SESSION_ARTIFACT_DAYS: int = 0
+    RETENTION_INDEX_JOB_DAYS: int = 0
+    RETENTION_AUTH_CODE_DAYS: int = 30
+    RETENTION_INTERVAL_HOURS: int = 24
 
     # ── PostgreSQL ────────────────────────────────────────────────────────────
     # Keep credentials out of source defaults; deployments provide this through

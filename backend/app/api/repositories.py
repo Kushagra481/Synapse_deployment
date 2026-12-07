@@ -22,6 +22,10 @@ from app.models.repository_remote import RepositoryRemote
 from app.services import index_jobs, remote_clone
 from app.services.architecture import build_architecture_summary, symbol_relations
 from app.models.index_job import IndexJob
+from app.models.audit import AuditEvent
+from app.models.memory_fact import ProjectMemoryFact
+from app.models.session import Conversation
+from app.models.session_artifact import SessionArtifact
 import asyncio
 import uuid
 
@@ -161,7 +165,11 @@ async def update_repository(repo_id: str, payload: RepositoryUpdate, db: AsyncSe
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(require_repository_owner)],
 )
-async def delete_repository(repo_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_repository(
+    repo_id: str,
+    erase_audit: bool = Query(False, description="Also permanently delete this project's audit events."),
+    db: AsyncSession = Depends(get_db),
+):
     repo = await db.get(Repository, repo_id)
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
@@ -184,6 +192,12 @@ async def delete_repository(repo_id: str, db: AsyncSession = Depends(get_db)):
     )
     await db.execute(delete(RepositoryRemote).where(RepositoryRemote.repository_id == repo_id))
     await db.execute(delete(IndexJob).where(IndexJob.repository_id == repo_id))
+    # Delete explicitly so erasure does not depend on database FK enforcement.
+    await db.execute(delete(SessionArtifact).where(SessionArtifact.repository_id == repo_id))
+    await db.execute(delete(Conversation).where(Conversation.repository_id == repo_id))
+    await db.execute(delete(ProjectMemoryFact).where(ProjectMemoryFact.repository_id == repo_id))
+    if erase_audit:
+        await db.execute(delete(AuditEvent).where(AuditEvent.project_id == repo_id))
     index_state = await db.get(RepositoryIndexState, repo_id)
     if index_state:
         await db.delete(index_state)

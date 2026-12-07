@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
@@ -10,7 +11,8 @@ from app.schemas.memory_fact import MemoryFactCreate, MemoryFactCreateResponse, 
 from app.services.memory_facts import FactError, create_fact, soft_delete_fact
 
 router = APIRouter()
-from app.api.dependencies import require_repository_editor
+from app.api.dependencies import require_repository_editor, require_repository_owner
+from app.services.retention import erase_facts
 
 
 async def _repo(db: AsyncSession, repo_id: str):
@@ -190,3 +192,21 @@ async def soft_delete_memory_fact(
         raise HTTPException(status_code=404, detail="Memory fact not found")
     await db.commit()
     return None
+
+
+class FactErasureRequest(BaseModel):
+    # None erases every soft-deleted fact in the project.
+    fact_ids: list[str] | None = Field(default=None, max_length=1000)
+
+
+@router.post(
+    "/{repo_id}/memory/facts/erase",
+    dependencies=[Depends(require_repository_owner)],
+)
+async def erase_memory_facts(
+    repo_id: str, payload: FactErasureRequest, db: AsyncSession = Depends(get_db)
+):
+    """Permanently delete memory facts. This cannot be undone."""
+    erased = await erase_facts(db, repo_id, payload.fact_ids)
+    await db.commit()
+    return {"erased": erased}

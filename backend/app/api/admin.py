@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import require_bearer_auth
@@ -14,7 +14,10 @@ from app.core.config import is_test_runtime, settings
 from app.core.database import get_db
 from app.models.account_lifecycle import Invitation
 from app.models.user_account import UserAccount
-from app.services import account_admin
+from app.models.membership import ProjectMembership
+from app.models.account_lifecycle import PasswordReset
+from app.models.repository import Repository
+from app.services import account_admin, retention
 from app.services.local_accounts import normalize_username
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
@@ -27,6 +30,12 @@ async def require_admin(principal: str = Depends(require_bearer_auth)) -> str:
     if not account_admin.is_admin(principal):
         raise HTTPException(status_code=403, detail="Workspace admin access required.")
     return principal
+
+
+class RetentionRun(BaseModel):
+    dry_run: bool = True
+    # One-off windows in days, by policy key; omitted keys use the configured window.
+    overrides: dict[str, int] = Field(default_factory=dict)
 
 
 class InvitationCreate(BaseModel):
@@ -161,3 +170,74 @@ async def revoke_invitation(
         await db.commit()
         await db.refresh(invitation)
     return account_admin.invitation_to_dict(invitation)
+
+
+@router.delete("/accounts/{username}")
+async def erase_account(
+    username: str, principal: str = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Permanently erase a deactivated signed-up account.
+
+    Removes the account, its project memberships and reset codes, and replaces
+    its name in the audit trail with a stable pseudonym. Accounts that still own
+    repositories are refused: delete those repositories first. Tokens stay
+    revoked so a later account with the same name cannot reuse them.
+    """
+    account = await _account_or_404(db, username)
+    name = account.username
+    if name == principal:
+        raise HTTPException(status_code=409, detail="You cannot erase your own account.")
+    if account.is_active:
+        raise HTTPException(status_code=409, detail="Deactivate the account before erasing it.")
+    owned = int(
+        await db.scalar(
+            select(func.count()).select_from(Repository).where(Repository.owner_subject == name)
+        )
+        or 0
+    )
+    if owned:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This account still owns {owned} repositor{'y' if owned == 1 else 'ies'}. Delete them first.",
+        )
+    memberships = (
+        await db.execute(delete(ProjectMembership).where(ProjectMembership.user_subject == name))
+    ).rowcount or 0
+    await db.execute(delete(PasswordReset).where(PasswordReset.username == name))
+    await db.execute(
+        update(Invitation).where(Invitation.last_used_by == name).values(last_used_by=None)
+    )
+    audit_rows = await retention.pseudonymize_audit_actor(db, name)
+    await account_admin.revoke_tokens(db, name)
+    await db.delete(account)
+    await db.commit()
+    return {
+        "username": name,
+        "erased": True,
+        "memberships_removed": int(memberships),
+        "audit_events_pseudonymized": audit_rows,
+        "audit_pseudonym": retention.pseudonym(name),
+    }
+
+
+@router.get("/retention")
+async def retention_status(_: str = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    preview = await retention.run_retention(db, dry_run=True)
+    return {
+        "automatic": retention.automatic_retention_enabled(),
+        "interval_hours": settings.RETENTION_INTERVAL_HOURS,
+        "policies": retention.describe_policies(),
+        "preview": preview["results"],
+    }
+
+
+@router.post("/retention/run")
+async def run_retention_now(
+    payload: RetentionRun, _: str = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    unknown = set(payload.overrides) - retention.POLICY_KEYS
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown policies: {', '.join(sorted(unknown))}")
+    if any(days < 1 for days in payload.overrides.values()):
+        raise HTTPException(status_code=422, detail="Override windows must be at least 1 day.")
+    return await retention.run_retention(db, overrides=payload.overrides, dry_run=payload.dry_run)
