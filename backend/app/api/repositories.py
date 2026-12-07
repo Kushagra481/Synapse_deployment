@@ -18,6 +18,10 @@ from app.models.code_index import CodeImport, CodeSymbol, IndexedFile, Repositor
 from app.models.evaluation import RetrievalEvalCase, RetrievalEvalRun
 from app.models.membership import ProjectMembership
 from app.api.dependencies import require_repository_editor, require_repository_owner
+from app.models.repository_remote import RepositoryRemote
+from app.services import remote_clone
+import asyncio
+import uuid
 
 router = APIRouter()
 
@@ -27,6 +31,11 @@ async def create_repository(
     payload: RepositoryCreate, request: Request, db: AsyncSession = Depends(get_db)
 ):
     owner_subject = getattr(request.state, "principal", "local")
+    if bool(payload.local_path) == bool(payload.remote_url):
+        raise HTTPException(status_code=422, detail="Provide either a local path or a remote Git URL.")
+    fields = payload.model_dump(exclude={"remote_url", "local_path"})
+    if payload.remote_url:
+        return await _create_remote_repository(payload, fields, owner_subject, db)
     existing = await db.scalar(
         select(Repository).where(
             Repository.local_path == payload.local_path,
@@ -35,7 +44,11 @@ async def create_repository(
     )
     if existing:
         raise HTTPException(status_code=409, detail="A repository with this URL or path already exists")
-    repo = Repository(**payload.model_dump(), owner_subject=owner_subject)
+    repo = Repository(**fields, local_path=payload.local_path, owner_subject=owner_subject)
+    return await _save_new_repository(db, repo, owner_subject)
+
+
+async def _save_new_repository(db: AsyncSession, repo: Repository, owner_subject: str) -> Repository:
     db.add(repo)
     await db.flush()
     db.add(
@@ -48,6 +61,45 @@ async def create_repository(
     await db.commit()
     await db.refresh(repo)
     return repo
+
+
+async def _create_remote_repository(payload, fields: dict, owner_subject: str, db: AsyncSession):
+    if not remote_clone.remote_clone_enabled():
+        raise HTTPException(
+            status_code=403,
+            detail="Remote cloning is disabled on this server. Ask the operator to set REMOTE_CLONE_ENABLED=true.",
+        )
+    try:
+        remote_url = remote_clone.normalize_remote_url(payload.remote_url)
+        branch = remote_clone.validate_branch(payload.default_branch)
+    except remote_clone.RemoteCloneError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    duplicate = await db.scalar(
+        select(Repository.id)
+        .join(RepositoryRemote, RepositoryRemote.repository_id == Repository.id)
+        .where(Repository.owner_subject == owner_subject, RepositoryRemote.remote_url == remote_url)
+    )
+    if duplicate:
+        raise HTTPException(status_code=409, detail="A repository with this URL or path already exists")
+    repo_id = str(uuid.uuid4())
+    destination = remote_clone.clone_path_for(repo_id)
+    try:
+        commit_sha = await asyncio.to_thread(remote_clone.clone, remote_url, destination, branch)
+    except remote_clone.RemoteCloneError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    repo = Repository(id=repo_id, **fields, local_path=str(destination), owner_subject=owner_subject)
+    repo.remote = RepositoryRemote(
+        repository_id=repo_id,
+        remote_url=remote_url,
+        branch=branch,
+        last_fetched_at=remote_clone.now_iso(),
+        last_commit_sha=commit_sha,
+    )
+    try:
+        return await _save_new_repository(db, repo, owner_subject)
+    except Exception:
+        remote_clone.remove_clone(repo_id)
+        raise
 
 
 @router.get("", response_model=RepositoryListResponse)
@@ -125,12 +177,47 @@ async def delete_repository(repo_id: str, db: AsyncSession = Depends(get_db)):
     await db.execute(
         delete(ProjectMembership).where(ProjectMembership.repository_id == repo_id)
     )
+    await db.execute(delete(RepositoryRemote).where(RepositoryRemote.repository_id == repo_id))
     index_state = await db.get(RepositoryIndexState, repo_id)
     if index_state:
         await db.delete(index_state)
     await db.delete(repo)
     await db.commit()
+    remote_clone.remove_clone(repo_id)
     return None
+
+
+@router.post("/{repo_id}/fetch", dependencies=[Depends(require_repository_editor)])
+async def fetch_remote_repository(repo_id: str, db: AsyncSession = Depends(get_db)):
+    """Pull the latest commit for a repository that Synapse cloned. Re-index afterwards."""
+    repo = await db.get(Repository, repo_id)
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    remote = await db.get(RepositoryRemote, repo_id)
+    if not remote:
+        raise HTTPException(status_code=409, detail="This repository was registered from a local path and has no remote to fetch.")
+    if not remote_clone.remote_clone_enabled():
+        raise HTTPException(status_code=403, detail="Remote cloning is disabled on this server.")
+    try:
+        commit_sha = await asyncio.to_thread(
+            remote_clone.fetch, remote.remote_url, remote_clone.clone_path_for(repo_id), remote.branch
+        )
+    except remote_clone.RemoteCloneError as exc:
+        remote.last_error = str(exc)
+        await db.commit()
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    fetched_at = remote_clone.now_iso()
+    remote_url = remote.remote_url
+    remote.last_error = None
+    remote.last_commit_sha = commit_sha
+    remote.last_fetched_at = fetched_at
+    await db.commit()
+    return {
+        "repository_id": repo_id,
+        "remote_url": remote_url,
+        "commit_sha": commit_sha,
+        "fetched_at": fetched_at,
+    }
 
 
 @router.post(

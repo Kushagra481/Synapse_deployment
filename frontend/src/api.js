@@ -50,6 +50,7 @@ export const api = {
     update: (id, data) => req('PATCH', '/repositories/' + id, data),
     delete: id => req('DELETE', '/repositories/' + id),
     index: id => req('GET', '/repositories/' + id + '/index'),
+    fetch: id => req('POST', '/repositories/' + id + '/fetch'),
     ingest: (id, fullReindex = false) => req('POST', '/repositories/' + id + '/ingest?full_reindex=' + fullReindex),
     search: (id, query, limit = 20, profile = 'hybrid') => req('GET', '/repositories/' + id + '/code/search?q=' + encodeURIComponent(query) + '&limit=' + limit + '&profile=' + encodeURIComponent(profile)),
   },

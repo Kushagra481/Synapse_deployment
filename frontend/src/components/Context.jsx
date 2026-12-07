@@ -42,6 +42,20 @@ export default function Context({ repo, addToast, canEdit = false }) {
     }
   }
 
+  const pullLatest = async () => {
+    setIndexing(true)
+    try {
+      const fetched = await api.repos.fetch(repo.id)
+      addToast(`Pulled ${fetched.commit_sha.slice(0, 12)}; re-indexing…`)
+    } catch (error) {
+      addToast(error.message, 'error')
+      setIndexing(false)
+      return
+    }
+    setIndexing(false)
+    await ingest(false)
+  }
+
   const search = async () => {
     if (query.trim().length < 2) return addToast('Enter at least two characters to search', 'error')
     setSearching(true)
@@ -106,6 +120,9 @@ export default function Context({ repo, addToast, canEdit = false }) {
           <button className="btn btn-primary" onClick={() => ingest(false)} disabled={indexing}>
             {indexing ? 'Indexing…' : index?.file_count ? 'Refresh index' : 'Index repository'}
           </button>
+          {repo.remote_url && <button className="btn btn-ghost" onClick={pullLatest} disabled={indexing}>
+            Pull latest
+          </button>}
           <button className="btn btn-ghost" onClick={() => ingest(true)} disabled={indexing}>
             Full re-index
           </button>

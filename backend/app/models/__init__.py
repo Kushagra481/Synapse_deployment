@@ -12,6 +12,7 @@ from app.models.memory_fact import ProjectMemoryFact
 from app.models.audit import AuditEvent
 from app.models.membership import ProjectMembership
 from app.models.user_account import UserAccount
+from app.models.repository_remote import RepositoryRemote
 
 __all__ = [
     "Base",
@@ -38,4 +39,5 @@ __all__ = [
     "RepositoryIndexState",
     "ProjectMembership",
     "UserAccount",
+    "RepositoryRemote",
 ]

@@ -118,6 +118,9 @@ def _allowed_roots() -> list[Path]:
     for value in raw_roots:
         path = Path(value).expanduser()
         roots.append(path.resolve())
+    if settings.REMOTE_CLONE_ENABLED:
+        # Synapse-managed clones live here; only readable while cloning is enabled.
+        roots.append(Path(settings.REMOTE_CLONE_DIR).expanduser().resolve())
     return roots
 
 

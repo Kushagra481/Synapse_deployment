@@ -60,5 +60,13 @@ class Repository(Base, UUIDMixin, TimestampMixin):
         "Bug", back_populates="repository", cascade="all, delete-orphan"
     )
 
+    remote: Mapped[Optional["RepositoryRemote"]] = relationship(  # noqa: F821
+        "RepositoryRemote", uselist=False, lazy="selectin", cascade="all, delete-orphan"
+    )
+
+    @property
+    def remote_url(self) -> Optional[str]:
+        return self.remote.remote_url if self.remote else None
+
     def __repr__(self) -> str:
         return f"<Repository id={self.id} name={self.name}>"

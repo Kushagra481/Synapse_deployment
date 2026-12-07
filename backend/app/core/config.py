@@ -98,6 +98,12 @@ class Settings(BaseSettings):
     MAX_INDEXED_TOTAL_BYTES: int = 104857600  # 100 MB per indexing run
     # Comma-separated absolute/relative roots that local indexing is allowed to read.
     REPO_ALLOWED_ROOTS: str = ".repo_cache"
+    # Opt-in cloning of public HTTPS repositories (off by default).
+    REMOTE_CLONE_ENABLED: bool = False
+    REMOTE_CLONE_ALLOWED_HOSTS: str = "github.com,gitlab.com,bitbucket.org"
+    REMOTE_CLONE_DIR: str = ".repo_cache/remote"
+    REMOTE_CLONE_MAX_MB: int = 500
+    REMOTE_CLONE_TIMEOUT_SECONDS: int = 300
 
     # ── Logging ───────────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
