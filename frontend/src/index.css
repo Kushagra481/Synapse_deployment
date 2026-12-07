@@ -304,6 +304,8 @@ button.stat-card:hover { border-color: var(--accent-line); }
 .relations-title { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
 .relations-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 5px; font-size: 13px; line-height: 1.45; }
 .relations-list .monospace { font-size: 12px; overflow-wrap: anywhere; }
+.evidence { margin-top: 8px; padding: 10px 12px; background: var(--bg-inset); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); display: grid; gap: 10px; }
+.evidence-item { font-size: 13px; }
 .architecture { display: grid; gap: 16px; }
 .job-progress { margin: 4px 0 12px; }
 .job-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }

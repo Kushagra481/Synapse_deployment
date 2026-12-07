@@ -107,6 +107,11 @@ class Settings(BaseSettings):
     # Background indexing jobs that may run at once in one API process.
     INDEX_MAX_CONCURRENT_JOBS: int = 1
     MAX_RELATIONS_PER_INDEX: int = 100000
+    # Session evidence: diff stats are captured when a session completes; the
+    # unified patch (secret-filtered, size-capped) can be turned off.
+    SESSION_CAPTURE_DIFFS: bool = True
+    SESSION_CAPTURE_PATCHES: bool = True
+    SESSION_DIFF_MAX_BYTES: int = 200000
 
     # ── Logging ───────────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"

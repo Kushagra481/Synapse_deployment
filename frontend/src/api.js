@@ -65,6 +65,7 @@ export const api = {
     create: (repoId, data) => req('POST', '/repositories/' + repoId + '/sessions', data),
     update: (repoId, id, data) => req('PATCH', '/repositories/' + repoId + '/sessions/' + id, data),
     delete: (repoId, id) => req('DELETE', '/repositories/' + repoId + '/sessions/' + id),
+    artifacts: (repoId, id, includePatch = false) => req('GET', '/repositories/' + repoId + '/sessions/' + id + '/artifacts?include_patch=' + includePatch),
     addNote: (repoId, sessionId, data) => req('POST', '/repositories/' + repoId + '/sessions/' + sessionId + '/conversations', { ...data, repository_id: repoId, session_id: sessionId }),
   },
   tasks: {

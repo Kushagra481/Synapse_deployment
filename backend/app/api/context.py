@@ -9,6 +9,8 @@ from app.models.task import Task
 from app.models.decision import Decision
 from app.models.session import Session
 from app.models.memory_fact import ProjectMemoryFact
+from app.models.session_artifact import SessionArtifact
+from app.services import session_evidence
 from app.services.context_pack import build_context_pack
 from app.services.memory_facts import active_facts_statement
 from app.services.repository_index import search_code
@@ -36,6 +38,29 @@ async def _build(repo_id: str, task: str, max_tokens: int, db: AsyncSession):
     tasks = (await db.scalars(select(Task).where(Task.repository_id == repo_id).order_by(Task.updated_at.desc()).limit(50))).all()
     decisions = (await db.scalars(select(Decision).where(Decision.repository_id == repo_id).order_by(Decision.updated_at.desc()).limit(50))).all()
     sessions = (await db.scalars(select(Session).where(Session.repository_id == repo_id).order_by(Session.updated_at.desc()).limit(10))).all()
+    if sessions:
+        artifacts = (
+            await db.scalars(
+                select(SessionArtifact)
+                .where(SessionArtifact.session_id.in_([row.id for row in sessions]))
+                .order_by(SessionArtifact.created_at.desc())
+            )
+        ).all()
+        evidence: dict[str, dict] = {}
+        for artifact in artifacts:
+            entry = evidence.setdefault(artifact.session_id, {})
+            if artifact.kind == "diff" and "diff" not in entry:
+                line = session_evidence.diff_summary_line(artifact.payload)
+                if line:
+                    entry["diff"] = line
+                    entry["changed_files"] = [f["path"] for f in (artifact.payload.get("files") or [])[:15]]
+            elif artifact.kind == "test_run" and "tests" not in entry:
+                entry["tests"] = session_evidence.test_summary_line(artifact.payload)
+                failed = artifact.payload.get("failed_tests") or []
+                if failed:
+                    entry["failing_tests"] = failed[:10]
+        for row in sessions:
+            row.evidence_summary = evidence.get(row.id)
     code_results = []
     retrieval_metadata = {}
     if len(task.strip()) >= 2:

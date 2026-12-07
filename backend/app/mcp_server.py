@@ -80,6 +80,34 @@ def get_indexing_job(repository_id: str, job_id: str) -> dict:
 
 
 @mcp.tool()
+def record_test_run(
+    repository_id: str,
+    session_id: str,
+    command: str,
+    passed: int = 0,
+    failed: int = 0,
+    skipped: int = 0,
+    failed_tests: list[str] | None = None,
+    output_excerpt: str | None = None,
+    junit_xml: str | None = None,
+) -> dict:
+    """Attach a test run you executed to the session (counts, failing test names, or a JUnit XML report)."""
+    return _request(
+        "POST",
+        f"/repositories/{repository_id}/sessions/{session_id}/test-runs",
+        {
+            "command": command,
+            "passed": passed,
+            "failed": failed,
+            "skipped": skipped,
+            "failed_tests": failed_tests or [],
+            "output_excerpt": output_excerpt,
+            "junit_xml": junit_xml,
+        },
+    )
+
+
+@mcp.tool()
 def start_agent_session(repository_id: str, objective: str, provider: str = "coding-agent", model: str = "unknown", developer_name: str | None = None) -> dict:
     """Record the start of a coding-agent work session."""
     return _request("POST", f"/repositories/{repository_id}/sessions", {"llm_provider": provider, "llm_model": model, "developer_name": developer_name, "objective": objective, "status": "active"})
