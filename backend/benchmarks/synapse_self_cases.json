@@ -1,0 +1,205 @@
+{
+  "description": "Labeled retrieval cases for this repository (Synapse itself). Paths are relative to the Git root. Written by the same authors as the code, so treat results as a self-evaluation rather than an independent benchmark.",
+  "cases": [
+    {
+      "name": "revoke sessions after password change",
+      "query": "Where are older sign-in tokens invalidated after a password change?",
+      "expected_files": [
+        "backend/app/services/account_admin.py"
+      ],
+      "expected_symbols": [
+        "revoke_tokens"
+      ]
+    },
+    {
+      "name": "remote url validation",
+      "query": "How is a Git remote URL checked before the server clones it?",
+      "expected_files": [
+        "backend/app/services/remote_clone.py"
+      ],
+      "expected_symbols": [
+        "normalize_remote_url"
+      ]
+    },
+    {
+      "name": "queue indexing job",
+      "query": "Where is a repository indexing run queued in the background?",
+      "expected_files": [
+        "backend/app/services/index_jobs.py"
+      ],
+      "expected_symbols": [
+        "enqueue"
+      ]
+    },
+    {
+      "name": "resolve call targets",
+      "query": "How are call targets matched to symbols in other files?",
+      "expected_files": [
+        "backend/app/services/code_relations.py"
+      ],
+      "expected_symbols": [
+        "resolve_relations"
+      ]
+    },
+    {
+      "name": "architecture summary",
+      "query": "Where is the source-cited architecture overview assembled?",
+      "expected_files": [
+        "backend/app/services/architecture.py"
+      ],
+      "expected_symbols": [
+        "build_architecture_summary"
+      ]
+    },
+    {
+      "name": "junit parsing",
+      "query": "How are JUnit XML test reports read?",
+      "expected_files": [
+        "backend/app/services/session_evidence.py"
+      ],
+      "expected_symbols": [
+        "parse_junit"
+      ]
+    },
+    {
+      "name": "session diff capture",
+      "query": "Where is the working-tree diff for an agent session collected?",
+      "expected_files": [
+        "backend/app/services/session_evidence.py"
+      ],
+      "expected_symbols": [
+        "capture_diff"
+      ]
+    },
+    {
+      "name": "password hashing",
+      "query": "How are account passwords hashed with scrypt?",
+      "expected_files": [
+        "backend/app/core/auth.py"
+      ],
+      "expected_symbols": [
+        "hash_password"
+      ]
+    },
+    {
+      "name": "signup throttling",
+      "query": "Where are too many signup attempts from one client blocked?",
+      "expected_files": [
+        "backend/app/services/local_accounts.py"
+      ],
+      "expected_symbols": [
+        "SignupRateLimiter"
+      ]
+    },
+    {
+      "name": "fact soft delete",
+      "query": "How does removing a memory fact keep it recoverable?",
+      "expected_files": [
+        "backend/app/services/memory_facts.py"
+      ],
+      "expected_symbols": [
+        "soft_delete_fact"
+      ]
+    },
+    {
+      "name": "budget packing",
+      "query": "How are context items fitted into a token budget?",
+      "expected_files": [
+        "backend/synapse/packing.py"
+      ],
+      "expected_symbols": [
+        "pack_context"
+      ]
+    },
+    {
+      "name": "retention windows",
+      "query": "Where are retention windows applied to old data?",
+      "expected_files": [
+        "backend/app/services/retention.py"
+      ],
+      "expected_symbols": [
+        "run_retention"
+      ]
+    },
+    {
+      "name": "mcp handoff tool",
+      "query": "Which MCP tool returns task-specific context for an agent?",
+      "expected_files": [
+        "backend/app/mcp_server.py"
+      ],
+      "expected_symbols": [
+        "get_agent_context"
+      ]
+    },
+    {
+      "name": "invitation check",
+      "query": "Where is an invitation code checked during signup?",
+      "expected_files": [
+        "backend/app/services/account_admin.py"
+      ],
+      "expected_symbols": [
+        "find_usable_invitation"
+      ]
+    },
+    {
+      "name": "project access check",
+      "query": "Which dependency checks that the caller can access a repository?",
+      "expected_files": [
+        "backend/app/api/dependencies.py"
+      ],
+      "expected_symbols": [
+        "require_repository_access"
+      ]
+    },
+    {
+      "name": "graph cleanup",
+      "query": "Where is a repository's Neo4j graph removed?",
+      "expected_files": [
+        "backend/app/services/graph_index.py"
+      ],
+      "expected_symbols": [
+        "delete_repository_graph"
+      ]
+    },
+    {
+      "name": "fact conflicts",
+      "query": "Where are conflicting memory facts on the same topic detected?",
+      "expected_files": [
+        "backend/app/services/memory_facts.py"
+      ],
+      "expected_symbols": [
+        "create_fact"
+      ]
+    },
+    {
+      "name": "interrupted jobs",
+      "query": "What marks indexing jobs that were running when the server stopped?",
+      "expected_files": [
+        "backend/app/services/index_jobs.py"
+      ],
+      "expected_symbols": [
+        "fail_interrupted_jobs"
+      ]
+    },
+    {
+      "name": "secret detection",
+      "query": "How does indexing skip files that look like they contain secrets?",
+      "expected_files": [
+        "backend/app/services/repository_index.py"
+      ],
+      "expected_symbols": [
+        "_is_secret_content"
+      ]
+    },
+    {
+      "name": "token signing",
+      "query": "Where are bearer tokens signed with HMAC?",
+      "expected_files": [
+        "backend/app/core/auth.py"
+      ],
+      "expected_symbols": [
+        "issue_token"
+      ]
+    }
+  ]
+}

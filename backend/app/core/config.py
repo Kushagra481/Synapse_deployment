@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     RETENTION_INDEX_JOB_DAYS: int = 0
     RETENTION_AUTH_CODE_DAYS: int = 30
     RETENTION_INTERVAL_HOURS: int = 24
+    # Experimental: add symbols one call/inheritance edge from the top lexical
+    # hits as a ranking signal. Off by default; see scripts/run_ablation.py.
+    SEARCH_CALL_GRAPH_SIGNAL: bool = False
 
     # ── PostgreSQL ────────────────────────────────────────────────────────────
     # Keep credentials out of source defaults; deployments provide this through

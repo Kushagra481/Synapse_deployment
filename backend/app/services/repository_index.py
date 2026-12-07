@@ -858,6 +858,51 @@ async def get_index_status(db: AsyncSession, repository_id: str) -> dict[str, An
     }
 
 
+ABLATABLE_SIGNALS = frozenset({"exact_symbol", "semantic", "graph_import", "call_graph"})
+
+
+async def _call_graph_neighbors(
+    db: AsyncSession, repository_id: str, symbol_ids: list[str], path_filter: str | None
+) -> list[tuple[CodeSymbol, IndexedFile]]:
+    """Symbols one resolved call/inheritance edge away from the top lexical hits.
+
+    Uses the relational ``code_relations`` table, so it works without Neo4j.
+    Neighbors linked to more seeds rank first.
+    """
+    if not symbol_ids:
+        return []
+    seeds = set(symbol_ids)
+    edges = (
+        await db.execute(
+            select(CodeRelation.source_symbol_id, CodeRelation.target_symbol_id).where(
+                CodeRelation.repository_id == repository_id,
+                CodeRelation.target_symbol_id.is_not(None),
+                or_(
+                    CodeRelation.source_symbol_id.in_(symbol_ids),
+                    CodeRelation.target_symbol_id.in_(symbol_ids),
+                ),
+            ).limit(2000)
+        )
+    ).all()
+    weight: dict[str, int] = {}
+    for source_id, target_id in edges:
+        for neighbor, other in ((target_id, source_id), (source_id, target_id)):
+            if other in seeds and neighbor not in seeds:
+                weight[neighbor] = weight.get(neighbor, 0) + 1
+    if not weight:
+        return []
+    neighbor_ids = sorted(weight, key=lambda key: -weight[key])[:100]
+    statement = (
+        select(CodeSymbol, IndexedFile)
+        .join(IndexedFile, IndexedFile.id == CodeSymbol.file_id)
+        .where(CodeSymbol.repository_id == repository_id, CodeSymbol.id.in_(neighbor_ids))
+    )
+    if path_filter:
+        statement = statement.where(IndexedFile.relative_path.ilike(f"%{path_filter}%"))
+    rows = (await db.execute(statement)).all()
+    return sorted(rows, key=lambda row: -weight.get(row[0].id, 0))
+
+
 def _lexical_score(query: str, tokens: list[str], symbol: CodeSymbol, file: IndexedFile) -> float:
     name = symbol.name.lower()
     qualified = symbol.qualified_name.lower()
@@ -906,11 +951,24 @@ async def search_code(
     limit: int = 20,
     path_filter: str | None = None,
     ranking_profile: str = "hybrid",
+    disabled_signals: frozenset[str] | set[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Fuse exact, lexical, optional semantic, and graph-neighbor evidence."""
+    """Fuse exact, lexical, optional semantic, and graph-neighbor evidence.
+
+    ``disabled_signals`` turns individual hybrid channels off (``exact_symbol``,
+    ``semantic``, ``graph_import``, ``call_graph``); it exists for ranking
+    ablations and is not exposed through the REST API.
+    """
     if ranking_profile not in {"lexical", "hybrid", "jev"}:
         raise RepositoryIndexError("Unsupported retrieval profile.")
+    unknown_signals = set(disabled_signals) - ABLATABLE_SIGNALS
+    if unknown_signals:
+        raise RepositoryIndexError(f"Unknown ranking signals: {sorted(unknown_signals)}")
     hybrid_profile = ranking_profile in {"hybrid", "jev"}
+
+    def channel_on(name: str) -> bool:
+        return hybrid_profile and name not in disabled_signals
+
     started = time.perf_counter()
     state = await get_index_status(db, repository_id)
     tokens = list(dict.fromkeys(re.findall(r"[A-Za-z_][A-Za-z0-9_]{1,}", query.lower())))[:12]
@@ -949,7 +1007,7 @@ async def search_code(
     )[:100]
 
     exact_rows = []
-    if hybrid_profile:
+    if channel_on("exact_symbol"):
         exact_rows = (
             await db.execute(
                 select(CodeSymbol, IndexedFile)
@@ -970,7 +1028,7 @@ async def search_code(
             ]
 
     channels: dict[str, list[tuple[CodeSymbol, IndexedFile]]] = {"lexical": lexical_rows}
-    if hybrid_profile and exact_rows:
+    if exact_rows:
         channels["exact_symbol"] = exact_rows
 
     vector_status = (
@@ -981,7 +1039,7 @@ async def search_code(
         else "database_not_postgres"
     )
     dialect = db.bind.dialect.name if db.bind is not None else ""
-    if hybrid_profile and dialect == "postgresql" and settings.EMBEDDINGS_ALLOW_SOURCE_UPLOAD:
+    if channel_on("semantic") and dialect == "postgresql" and settings.EMBEDDINGS_ALLOW_SOURCE_UPLOAD:
         vector_batch = await embed_code_items([query])
         vector_status = vector_batch.status
         if vector_batch.vectors and vector_batch.vectors[0] is not None:
@@ -1000,7 +1058,7 @@ async def search_code(
     base_file_ids = list(dict.fromkeys(file.id for _, file in lexical_rows[:12]))
     related_ids = (
         await related_file_ids(repository_id, base_file_ids)
-        if hybrid_profile
+        if channel_on("graph_import")
         else []
     )
     related_rows: list[tuple[CodeSymbol, IndexedFile]] = []
@@ -1017,9 +1075,22 @@ async def search_code(
         if related_rows:
             channels["graph_import"] = related_rows
 
+    if settings.SEARCH_CALL_GRAPH_SIGNAL and channel_on("call_graph"):
+        call_rows = await _call_graph_neighbors(
+            db, repository_id, [symbol.id for symbol, _ in lexical_rows[:12]], path_filter
+        )
+        if call_rows:
+            channels["call_graph"] = call_rows
+
     candidates: dict[str, tuple[CodeSymbol, IndexedFile]] = {}
     signals: dict[str, dict[str, float]] = {}
-    weights = {"lexical": 1.0, "exact_symbol": 1.5, "semantic": 1.0, "graph_import": 0.55}
+    weights = {
+        "lexical": 1.0,
+        "exact_symbol": 1.5,
+        "semantic": 1.0,
+        "graph_import": 0.55,
+        "call_graph": 0.5,
+    }
     rrf_k = 60
     for channel, channel_rows in channels.items():
         for rank, (symbol, file) in enumerate(channel_rows, start=1):
