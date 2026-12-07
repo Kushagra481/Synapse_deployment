@@ -11,6 +11,7 @@ from app.models.evaluation import RetrievalEvalCase, RetrievalEvalRun
 from app.models.memory_fact import ProjectMemoryFact
 from app.models.audit import AuditEvent
 from app.models.membership import ProjectMembership
+from app.models.user_account import UserAccount
 
 __all__ = [
     "Base",
@@ -36,4 +37,5 @@ __all__ = [
     "AuditEvent",
     "RepositoryIndexState",
     "ProjectMembership",
+    "UserAccount",
 ]

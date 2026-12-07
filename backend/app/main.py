@@ -7,7 +7,7 @@ import structlog
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app.core.auth import auth_is_configured, verify_token
+from app.services.local_accounts import auth_ready, resolve_principal
 from app.core.config import is_test_runtime, settings
 from app.core.database import init_db, close_db
 from app.core.database import get_session_factory
@@ -103,23 +103,23 @@ def create_app() -> FastAPI:
                 await _record_audit(request, response.status_code, (time.monotonic() - started) * 1000)
             return response
         if (
-            request.url.path in {"/api/health", "/auth/status", "/auth/login", "/openapi.json"}
+            request.url.path in {"/api/health", "/auth/status", "/auth/login", "/auth/signup", "/openapi.json"}
             or request.url.path.startswith(("/docs", "/redoc"))
             or request.method == "OPTIONS"
         ):
             started = time.monotonic()
             response = await call_next(request)
-            if request.url.path == "/auth/login":
+            if request.url.path in {"/auth/login", "/auth/signup"}:
                 await _record_audit(request, response.status_code, (time.monotonic() - started) * 1000)
             return response
-        if not auth_is_configured():
+        if not await auth_ready():
             return JSONResponse(
                 status_code=503,
                 content={"detail": "Authentication is enabled but not configured. Set the workspace auth secrets."},
             )
         authorization = request.headers.get("Authorization", "")
         scheme, _, token = authorization.partition(" ")
-        principal = verify_token(token) if scheme.lower() == "bearer" else None
+        principal = await resolve_principal(token) if scheme.lower() == "bearer" else None
         if not principal:
             return JSONResponse(
                 status_code=401,

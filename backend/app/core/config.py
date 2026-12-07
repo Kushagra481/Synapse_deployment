@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     AUTH_PASSWORD_HASH: str = ""
     AUTH_USERS_JSON: str = ""
     AUTH_TOKEN_TTL_SECONDS: int = 28800
+    # Self-service signup stays off unless explicitly enabled AND an invite code
+    # of at least 12 characters is configured. Accounts are stored in the database.
+    AUTH_SIGNUP_ENABLED: bool = False
+    AUTH_SIGNUP_CODE: str = ""
+    AUTH_SIGNUP_MAX_ACCOUNTS: int = 100
 
     # ── PostgreSQL ────────────────────────────────────────────────────────────
     # Keep credentials out of source defaults; deployments provide this through

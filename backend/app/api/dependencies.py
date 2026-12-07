@@ -4,11 +4,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import auth_is_configured, verify_token
 from app.core.config import is_test_runtime, settings
 from app.core.database import get_db
 from app.models.repository import Repository
 from app.models.membership import ProjectMembership
+from app.services.local_accounts import auth_ready, resolve_principal
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -20,12 +20,12 @@ async def require_bearer_auth(
         return "test"
     if not settings.AUTH_ENABLED:
         return "local"
-    if not auth_is_configured():
+    if not await auth_ready():
         raise HTTPException(
             status_code=503,
             detail="Authentication is enabled but not configured. Set the workspace auth secrets.",
         )
-    principal = verify_token(credentials.credentials) if credentials else None
+    principal = await resolve_principal(credentials.credentials) if credentials else None
     if not principal:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

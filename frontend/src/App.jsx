@@ -36,6 +36,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false)
   const [authEnabled, setAuthEnabled] = useState(false)
   const [authConfigured, setAuthConfigured] = useState(false)
+  const [signupEnabled, setSignupEnabled] = useState(false)
   const [authenticated, setAuthenticated] = useState(false)
   const { toasts, addToast } = useToast()
 
@@ -46,6 +47,7 @@ export default function App() {
       .then(([authStatus]) => {
         setAuthEnabled(authStatus.enabled)
         setAuthConfigured(authStatus.configured)
+        setSignupEnabled(Boolean(authStatus.signup_enabled))
         setAuthenticated(!authStatus.enabled || Boolean(api.auth.token()))
         setHealth('online')
       })
@@ -81,7 +83,7 @@ export default function App() {
 
   if (!authReady) return <div className="boot"><Loading label="Connecting to ContextOS…" /></div>
   if (authEnabled && !authenticated) {
-    return <Login configured={authConfigured} onLogin={() => setAuthenticated(true)} />
+    return <Login configured={authConfigured} signupEnabled={signupEnabled} onLogin={() => setAuthenticated(true)} />
   }
 
   const visibleNav = navigation.filter(item => !item.ownerOnly || repoRole === 'owner')
