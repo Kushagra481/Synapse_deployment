@@ -10,6 +10,7 @@ from app.models.decision import Decision
 from app.models.session import Session
 from app.models.memory_fact import ProjectMemoryFact
 from app.services.context_pack import build_context_pack
+from app.services.memory_facts import active_facts_statement
 from app.services.repository_index import search_code
 
 router = APIRouter()
@@ -27,14 +28,7 @@ async def _build(repo_id: str, task: str, max_tokens: int, db: AsyncSession):
     memory = await db.scalar(select(ProjectMemory).where(ProjectMemory.repository_id == repo_id))
     memory_facts = (
         await db.scalars(
-            select(ProjectMemoryFact)
-            .where(
-                ProjectMemoryFact.repository_id == repo_id,
-                ProjectMemoryFact.deleted_at.is_(None),
-                ProjectMemoryFact.is_stale.is_(False),
-                ProjectMemoryFact.conflict_status == "clear",
-                ProjectMemoryFact.superseded_by_id.is_(None),
-            )
+            active_facts_statement(repo_id)
             .order_by(ProjectMemoryFact.verified.desc(), ProjectMemoryFact.confidence.desc())
             .limit(50)
         )

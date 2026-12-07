@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { Loading, useConfirm } from './ui'
 
 const roleLabels = {
   owner: 'Owner',
@@ -14,6 +15,7 @@ export default function Members({ repo, addToast }) {
   const [role, setRole] = useState('viewer')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [confirm, confirmDialog] = useConfirm()
 
   const load = async () => {
     try {
@@ -56,7 +58,7 @@ export default function Members({ repo, addToast }) {
   }
 
   const removeMember = async member => {
-    if (!window.confirm(`Remove ${member.username} from ${repo.name}?`)) return
+    if (!await confirm({ title: 'Remove member?', message: `${member.username} will lose access to ${repo.name}.`, detail: 'You can add them again later.', confirmLabel: 'Remove member', danger: true })) return
     try {
       await api.members.remove(repo.id, member.username)
       await load()
@@ -96,19 +98,20 @@ export default function Members({ repo, addToast }) {
     {!canManage && <div className="card" style={{ padding: 16, marginBottom: 18 }}>
       <span className="text-muted">Your role: <strong>{roleLabels[currentRole] || currentRole || 'Member'}</strong></span>
     </div>}
-    {loading ? <div className="loading-wrap"><div className="spinner" /></div> :
+    {loading ? <Loading label="Loading members…" /> :
       <div className="card table-wrap"><table className="data-table">
         <thead><tr><th>Account</th><th>Role</th>{canManage && <th>Actions</th>}</tr></thead>
         <tbody>{members.map(member => <tr key={member.username}>
           <td>{member.username}</td>
           <td>{canManage && member.role !== 'owner'
-            ? <select className="form-input" style={{ maxWidth: 150 }} value={member.role} onChange={event => changeRole(member, event.target.value)}>
+            ? <select className="form-input" aria-label={`Role for ${member.username}`} style={{ maxWidth: 150 }} value={member.role} onChange={event => changeRole(member, event.target.value)}>
                 <option value="viewer">Viewer</option>
                 <option value="editor">Editor</option>
               </select>
             : roleLabels[member.role] || member.role}</td>
-          {canManage && <td>{member.role !== 'owner' && <button className="btn btn-ghost btn-sm" onClick={() => removeMember(member)}>Remove</button>}</td>}
+          {canManage && <td>{member.role !== 'owner' && <button className="btn btn-danger btn-sm" onClick={() => removeMember(member)}>Remove</button>}</td>}
         </tr>)}</tbody>
       </table></div>}
+    {confirmDialog}
   </>
 }

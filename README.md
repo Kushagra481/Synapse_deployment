@@ -5,7 +5,7 @@ ContextOS keeps concise, structured project memory outside any one coding agent.
 ## What works
 
 - Repository, task, decision, memory, bug, session, and session-note APIs.
-- A React workspace for repositories, tasks, persistent project memory, decisions, sessions, handoffs, retrieval evaluations, and an audit trail.
+- A React workspace for repositories, tasks, persistent project memory, decisions, sessions, handoffs, retrieval evaluations, and an audit trail. The overview and handoff pages include a context map of saved records, rendered with three.js. It is loaded only on those views, falls back to a static SVG when WebGL is unavailable, can be paused, and stays still when the operating system requests reduced motion.
 - Opt-in local repository indexing with Tree-sitter symbols for Python, JavaScript, TypeScript/TSX, Java, and C/C++; plain-text fallback chunks for supported documentation/config files.
 - Incremental refresh by file content hash, explicit import edges, searchable code evidence with paths and line ranges, freshness checks against the current working tree, and inclusion of relevant indexed code in agent handoffs.
 - Hybrid retrieval fuses lexical and exact-symbol matches with optional pgvector embeddings and Neo4j import neighbors. A lexical-only baseline is available for comparison.
@@ -19,6 +19,17 @@ ContextOS keeps concise, structured project memory outside any one coding agent.
 - An MCP stdio server with tools to fetch context, start/finish sessions, record decisions, search code, and create/list provenance-aware memory facts.
 
 The saved records and generated context packet are not full chat logs. The handoff does not include Conversation.raw_content.
+
+## Use as a Python package
+
+The reusable core (context items, token-budgeted packing, ranking, secret detection) is available as a standard-library-only package, `contextos`. It works without Docker, the database servers, or API keys:
+
+~~~bash
+pip install ./backend
+python backend/examples/quickstart.py
+~~~
+
+The server uses the same packing code. An optional adapter, `app.services.contextos_store.ServerFactStore`, lets package users read and write the server's PostgreSQL memory facts through the same rules and permission checks as the REST API. See [backend/README.md](backend/README.md) for the API, extension points, the adapter, and supported Python versions (3.10–3.14).
 
 ## Index a local repository
 
@@ -79,5 +90,7 @@ Authentication supports either the legacy single configured account or a fixed `
 - Permanent erasure/retention management and cross-service deletion reconciliation are not provided. Memory facts use soft deletion; repository deletion removes its indexed database rows and graph cleanup can block deletion if it fails.
 
 ## Tests
+
+CI (`.github/workflows/ci.yml`) has three jobs: the package on Python 3.10–3.14 with a clean wheel install and the quickstart; the server tests on Python 3.11 against a PostgreSQL service, including the adapter's integration tests; and the frontend production build.
 
 From `backend/`, install `requirements.txt`, then run `pytest`. To regenerate the reproducible local retrieval and handoff-recovery report, run `python scripts/run_benchmark.py`; it overwrites `test_results.md` and the default run makes no external provider calls. To run a user-installed agent adapter, pass `--agent-command 'python /path/to/adapter.py' --allow-agent-command`. The command receives JSON on stdin containing only the incoming task, handoff packet, instructions, and output schema; it must return JSON with `task_state`, `decisions`, `changed_files`, and `next_actions`. It runs without a shell in an empty temporary working directory, inherits the current environment for its own credentials, and is subject to a configurable timeout. This is not a sandbox: the process retains the current operating system permissions, so use a trusted adapter and a low-privilege environment. Review the command before opting in. The API tests use SQLite and fake external-service boundaries; they do not validate live PostgreSQL/pgvector, Neo4j, OpenAI/Ollama, or TypeSafe connectivity. Run the Docker Compose services and provider smoke checks in a controlled environment before production use.

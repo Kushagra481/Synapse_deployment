@@ -1,13 +1,10 @@
 """Build small, portable handoff packets for coding agents."""
 from __future__ import annotations
-from datetime import datetime, timezone
 from typing import Any
+from contextos.packing import clamp_budget, estimate_tokens, pack_context  # noqa: F401 - estimate_tokens is re-exported
+from contextos.scoring import lexical_score
+from contextos.types import ContextItem
 from app.services.jev import score_relevance
-
-
-def estimate_tokens(text: str) -> int:
-    """Conservative, dependency-free estimate; actual tokenizer counts vary by model."""
-    return max(1, (len(text) + 3) // 4)
 
 
 def _text(value: Any) -> str:
@@ -27,19 +24,19 @@ def _candidate(kind: str, title: str, content: Any, updated_at: Any = None, base
     return {"kind": kind, "title": title, "content": value[:2800], "updated_at": updated_at, "base": base}
 
 
+def _as_item(item: dict[str, Any]) -> ContextItem:
+    return ContextItem(
+        kind=item["kind"],
+        title=item["title"],
+        content=item["content"],
+        base_score=item["base"],
+        updated_at=item.get("updated_at"),
+        source=item.get("source"),
+    )
+
+
 def _lexical_score(item: dict[str, Any], task: str) -> float:
-    words = {w.lower() for w in task.split() if len(w) > 2}
-    text = (item["title"] + " " + item["content"]).lower()
-    hits = sum(1 for word in words if word in text)
-    age_bonus = 0.0
-    stamp = item.get("updated_at")
-    if stamp:
-        try:
-            age = (datetime.now(timezone.utc) - stamp.replace(tzinfo=timezone.utc)).days
-            age_bonus = max(0.0, 0.15 - min(age, 30) / 200)
-        except (TypeError, AttributeError):
-            pass
-    return item["base"] + min(hits / max(len(words), 1), 1.0) * 0.6 + age_bonus
+    return lexical_score(_as_item(item), task)
 
 
 async def build_context_pack(
@@ -54,7 +51,7 @@ async def build_context_pack(
     retrieval_metadata: dict[str, Any] | None = None,
     memory_facts: list[Any] | None = None,
 ) -> dict[str, Any]:
-    budget = min(max(int(max_tokens), 128), 32000)
+    budget = clamp_budget(max_tokens)
     items: list[dict[str, Any]] = []
     if repo:
         item = _candidate("project", repo.name, {"description": repo.description, "path": repo.local_path, "branch": repo.default_branch, "language": repo.language}, repo.updated_at, 0.4)
@@ -142,38 +139,15 @@ async def build_context_pack(
                 "ranking_signals": result.get("ranking_signals", {}),
             }
             items.append(item)
-    items.sort(key=lambda item: item["score"], reverse=True)
-
-    lines = [f"# ContextOS handoff: {repo.name if repo else 'Project'}", "", "Use this as saved project context. Keep working state updated before ending your session."]
-    token_limit_chars = budget * 4
-    if task.strip():
-        task_budget = max(0, token_limit_chars - len("\n".join(lines)) - 100)
-        lines += ["", "## Incoming task", task.strip()[:task_budget]]
-    included = []
-    for item in items:
-        section = f"\n## {item['kind']}: {item['title']}\n{item['content']}"
-        current = "\n".join(lines)
-        if len(current) + len(section) + 1 > token_limit_chars:
-            continue
-        lines.append(section)
-        included.append(item)
-    text = "\n".join(lines)
-    return {
-        "text": text,
-        "estimated_tokens": estimate_tokens(text),
-        "budget_tokens": budget,
-        "included_items": len(included),
-        "available_items": len(items),
-        "omitted_items": len(items) - len(included),
-        "jev_used": bool(jev_scores),
-        "retrieval": retrieval_metadata or {},
-        "items": [
-            {
-                "kind": item["kind"],
-                "title": item["title"],
-                "relevance": round(float(item["score"]), 3),
-                **({"source": item["source"]} if item.get("source") else {}),
-            }
-            for item in included
-        ],
-    }
+    pack = pack_context(
+        [_as_item(item) for item in items],
+        task,
+        budget,
+        project_name=repo.name if repo else "Project",
+        scores=[item["score"] for item in items],
+    ).to_dict()
+    pack["jev_used"] = bool(jev_scores)
+    pack["retrieval"] = retrieval_metadata or {}
+    # Preserve the established response key order.
+    order = ["text", "estimated_tokens", "budget_tokens", "included_items", "available_items", "omitted_items", "jev_used", "retrieval", "items"]
+    return {key: pack[key] for key in order}

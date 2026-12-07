@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { EmptyState, Loading } from './ui'
 
 export default function Audit({ repo, addToast }) {
   const [events, setEvents] = useState([])
@@ -15,8 +16,8 @@ export default function Audit({ repo, addToast }) {
     <div className="page-header">
       <div><h1 className="page-title">Audit trail</h1><p className="page-subtitle">Recent authenticated actions for this repository. Request bodies, prompts, and credentials are not recorded.</p></div>
     </div>
-    {loading ? <div className="loading-wrap"><div className="spinner" /></div> : events.length === 0
-      ? <div className="empty-state"><div className="empty-state-icon">◷</div><h3>No audit events yet</h3><p>Repository actions will appear here after they are made.</p></div>
+    {loading ? <Loading label="Loading audit events…" /> : events.length === 0
+      ? <EmptyState icon="◷" title="No audit events yet">Repository actions will appear here after they are made.</EmptyState>
       : <div className="card table-wrap"><table className="data-table"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Result</th><th>Duration</th></tr></thead><tbody>{events.map(event => <tr key={event.id}>
         <td>{new Date(event.created_at).toLocaleString()}</td>
         <td>{event.actor}</td>

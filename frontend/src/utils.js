@@ -1,13 +1,16 @@
 import { useState, useCallback } from 'react'
 
+let toastCounter = 0
+
 // Simple toast hook
 export function useToast() {
   const [toasts, setToasts] = useState([])
 
   const addToast = useCallback((msg, type = 'success') => {
-    const id = Date.now()
-    setToasts(prev => [...prev, { id, msg, type }])
-    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000)
+    const id = ++toastCounter
+    setToasts(prev => [...prev.slice(-3), { id, msg, type }])
+    // Errors stay longer so they can be read.
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), type === 'error' ? 7000 : 3500)
   }, [])
 
   return { toasts, addToast }

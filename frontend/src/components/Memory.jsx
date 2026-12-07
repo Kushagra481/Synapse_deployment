@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { Loading, useConfirm } from './ui'
 
 const fields = [
   ['project_goal', 'Project goal', 'What are we building and for whom?'],
@@ -14,6 +15,7 @@ export default function Memory({ repo, addToast, canEdit = false }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savingFact, setSavingFact] = useState(false)
+  const [confirm, confirmDialog] = useConfirm()
   const loadFacts = () => api.memory.facts(repo.id, true).then(setFacts)
   useEffect(() => { Promise.all([api.memory.get(repo.id), loadFacts()]).then(([memory]) => setForm(memory)).catch(e => addToast(e.message, 'error')).finally(() => setLoading(false)) }, [repo.id])
   const save = async () => { setSaving(true); try { const result = await api.memory.update(repo.id, Object.fromEntries(fields.map(([key]) => [key, form[key] || null]))); setForm(result); addToast('Project memory saved') } catch (e) { addToast(e.message, 'error') } finally { setSaving(false) } }
@@ -31,10 +33,10 @@ export default function Memory({ repo, addToast, canEdit = false }) {
     } catch (e) { addToast(e.message, 'error') } finally { setSavingFact(false) }
   }
   const removeFact = async fact => {
-    if (!window.confirm(`Archive “${fact.title}”? The fact will be hidden from new handoffs but retained for history.`)) return
+    if (!await confirm({ title: 'Archive fact?', message: `“${fact.title}” will be hidden from new handoffs.`, detail: 'It is soft-deleted and kept for history; conflicts that pointed at it are cleared.', confirmLabel: 'Archive fact', danger: true })) return
     try { await api.memory.deleteFact(repo.id, fact.id); await loadFacts(); addToast('Fact archived') } catch (e) { addToast(e.message, 'error') }
   }
-  if (loading) return <div className="loading-wrap"><div className="spinner" /></div>
+  if (loading) return <Loading label="Loading project memory…" />
   return <><div className="page-header"><div><h1 className="page-title">Project memory</h1><p className="page-subtitle">Durable facts and instructions shared across agent sessions.</p></div>{canEdit && <button className="btn btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save memory'}</button>}</div><div className="card" style={{ padding: 22, marginBottom: 18 }}>{fields.map(([key, label, placeholder]) => <div className="form-group" key={key}><label className="form-label" htmlFor={key}>{label}</label><textarea id={key} className="form-textarea" readOnly={!canEdit} rows={key === 'custom_notes' ? 7 : 3} placeholder={placeholder} value={form[key] || ''} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} /></div>)}<p className="text-muted">Only saved summaries and structured project records go into agent handoffs. Raw conversation transcripts are not included.</p></div>
     <section className="card" style={{ padding: 22, marginBottom: 18 }}>
       <h2 style={{ fontSize: 16, marginBottom: 6 }}>Provenance-backed facts</h2>
@@ -62,5 +64,6 @@ export default function Memory({ repo, addToast, canEdit = false }) {
         {fact.conflicts_with?.length > 0 && <p className="text-muted" style={{ color: 'var(--accent-amber)', marginTop: 4 }}>Conflicts with {fact.conflicts_with.length} fact(s); excluded from handoffs pending review.</p>}
       </article>)}</div>
     </section>
+    {confirmDialog}
   </>
 }

@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: contextos package (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build wheel
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --outdir "$RUNNER_TEMP/dist"
+      - name: Clean install (no server dependencies)
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install "$RUNNER_TEMP"/dist/*.whl pytest
+      - name: Import does not load optional services
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -I -c "import sys, contextos; heavy = [m for m in ('app','fastapi','sqlalchemy','httpx','neo4j','pydantic') if m in sys.modules]; assert not heavy, heavy; print(contextos.__file__)"
+      - name: Quickstart from installed wheel
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -I "$GITHUB_WORKSPACE/backend/examples/quickstart.py"
+      - name: Framework tests
+        working-directory: backend
+        # --noconftest: the framework tests must not need the server's test fixtures.
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q --noconftest -p no:cacheprovider tests/framework
+
+  server:
+    name: Server tests (Python 3.11, PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: contextos
+          POSTGRES_PASSWORD: contextos
+          POSTGRES_DB: contextos_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U contextos" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CONTEXTOS_TEST_POSTGRES_URL: postgresql+asyncpg://contextos:contextos@localhost:5432/contextos_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install server requirements
+        working-directory: backend
+        run: python -m pip install -r requirements.txt
+      - name: Test suite (includes PostgreSQL adapter integration tests)
+        working-directory: backend
+        run: python -m pytest -q -rs
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
+        run: npm ci
+      - working-directory: frontend
+        run: npm run build

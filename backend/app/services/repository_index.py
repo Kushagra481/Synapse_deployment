@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tree_sitter import Language, Parser
 
 from app.core.config import settings
+from contextos.safety import SECRET_CONTENT_PATTERNS, contains_secret  # noqa: F401 - SECRET_CONTENT_PATTERNS is re-exported
 from app.models.code_index import CodeImport, CodeSymbol, IndexedFile, RepositoryIndexState
 from app.models.memory_fact import ProjectMemoryFact
 from app.models.repository import IngestionStatus, Repository
@@ -33,18 +34,6 @@ EXCLUDED_PATTERNS = (
     "bower_components", "Pods", "vendor", "__pycache__", "venv", ".venv",
     ".tox", ".mypy_cache", ".ruff_cache", ".next", ".nuxt", ".idea",
     "coverage", "dist", "build", "target", ".repo_cache",
-)
-SECRET_CONTENT_PATTERNS = (
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
-    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b"),
-    re.compile(r"(?i)\bauthorization\s*:\s*bearer\s+[A-Za-z0-9._~-]{24,}"),
-    re.compile(r"\bsk-(?:live|prod)-[A-Za-z0-9_-]{16,}\b"),
-    re.compile(
-        r"(?i)\b(?:api[_-]?key|client[_-]?secret|password|access[_-]?token)"
-        r"\s*[:=]\s*['\"][^'\"]{20,}['\"]"
-    ),
 )
 LANGUAGE_BY_SUFFIX = {
     ".py": "python",
@@ -172,7 +161,7 @@ def _is_supported_text_file(path: Path) -> bool:
 
 
 def _is_secret_content(content: str) -> bool:
-    return any(pattern.search(content) for pattern in SECRET_CONTENT_PATTERNS)
+    return contains_secret(content)
 
 
 def _tree_sitter_parse(content: str, language_name: str):
