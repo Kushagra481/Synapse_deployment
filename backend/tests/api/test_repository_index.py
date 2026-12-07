@@ -20,8 +20,8 @@ def _git_repo(path: Path) -> Repo:
     path.mkdir(parents=True)
     repo = Repo.init(path)
     with repo.config_writer() as config:
-        config.set_value("user", "name", "ContextOS Test")
-        config.set_value("user", "email", "contextos-test@example.invalid")
+        config.set_value("user", "name", "Synapse Test")
+        config.set_value("user", "email", "synapse-test@example.invalid")
     return repo
 
 

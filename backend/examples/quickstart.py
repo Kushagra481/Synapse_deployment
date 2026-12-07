@@ -1,4 +1,4 @@
-"""ContextOS framework quickstart.
+"""Synapse framework quickstart.
 
 Runs entirely locally: a SQLite file (or :memory:), the default lexical scorer,
 and no server, Docker, Neo4j, or API keys.
@@ -12,7 +12,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Sequence
 
-from contextos import ContextItem, ContextOS, LexicalScorer, SQLiteStore
+from synapse import ContextItem, Synapse, LexicalScorer, SQLiteStore
 
 
 class KindBoostScorer:
@@ -30,7 +30,7 @@ class KindBoostScorer:
 def main() -> None:
     path = sys.argv[1] if len(sys.argv) > 1 else ":memory:"
     with SQLiteStore(path) as store:
-        ctx = ContextOS(store=store, scorer=KindBoostScorer({"decision": 0.3}))
+        ctx = Synapse(store=store, scorer=KindBoostScorer({"decision": 0.3}))
         project = "billing-service"
         ctx.remember(project, "goal", "Project goal", "Invoice generation and payment reconciliation for SMB customers.", base_score=1.0)
         ctx.remember(project, "decision", "Retry webhooks with backoff", "Stripe webhooks are retried with exponential backoff up to 5 times; failures go to a dead-letter table.")

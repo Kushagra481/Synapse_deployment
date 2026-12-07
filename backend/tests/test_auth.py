@@ -306,7 +306,7 @@ async def test_signup_creates_isolated_account(client, signup_workspace, tmp_pat
     assert created.status_code == 201
     assert created.json()["username"] == "newcomer"
     newcomer = {"Authorization": f"Bearer {created.json()['access_token']}"}
-    assert (await client.get("/auth/me", headers=newcomer)).json() == {"username": "newcomer"}
+    assert (await client.get("/auth/me", headers=newcomer)).json()["username"] == "newcomer"
     signup_limiter.reset()
     assert (await signup("newcomer")).status_code == 409
 

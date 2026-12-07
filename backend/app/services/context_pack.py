@@ -1,9 +1,9 @@
 """Build small, portable handoff packets for coding agents."""
 from __future__ import annotations
 from typing import Any
-from contextos.packing import clamp_budget, estimate_tokens, pack_context  # noqa: F401 - estimate_tokens is re-exported
-from contextos.scoring import lexical_score
-from contextos.types import ContextItem
+from synapse.packing import clamp_budget, estimate_tokens, pack_context  # noqa: F401 - estimate_tokens is re-exported
+from synapse.scoring import lexical_score
+from synapse.types import ContextItem
 from app.services.jev import score_relevance
 
 
@@ -92,7 +92,7 @@ async def build_context_pack(
         item = _candidate("decision", row.title, {"status": row.status.value, "category": row.category.value, "context": row.context, "decision": row.decision, "rationale": row.rationale, "consequences": row.consequences}, row.updated_at, 0.5 if row.status.value == "accepted" else 0.1)
         if item: items.append(item)
     for row in sessions:
-        item = _candidate("session", f"{row.llm_provider}/{row.llm_model}: {row.objective or 'coding handoff'}", {"summary": row.summary, "conversation_summary": row.conversation_summary, "files_modified": row.files_modified, "decisions_made": row.decisions_made, "tasks_completed": row.tasks_completed, "open_questions": row.open_questions, "next_steps": row.next_steps, "starting_branch": getattr(row, "starting_branch", None), "starting_commit_sha": getattr(row, "starting_commit_sha", None), "handoff_branch": getattr(row, "handoff_branch", None), "handoff_commit_sha": getattr(row, "handoff_commit_sha", None), "handoff_changed_files": getattr(row, "handoff_changed_files", None), "handoff_working_tree_dirty": getattr(row, "handoff_working_tree_dirty", None)}, row.updated_at, 0.25)
+        item = _candidate("session", f"{row.llm_provider}/{row.llm_model}: {row.objective or 'coding handoff'}", {"summary": row.summary, "conversation_summary": row.conversation_summary, "files_modified": row.files_modified, "decisions_made": row.decisions_made, "tasks_completed": row.tasks_completed, "open_questions": row.open_questions, "next_steps": row.next_steps, "starting_branch": getattr(row, "starting_branch", None), "starting_commit_sha": getattr(row, "starting_commit_sha", None), "handoff_branch": getattr(row, "handoff_branch", None), "handoff_commit_sha": getattr(row, "handoff_commit_sha", None), "handoff_changed_files": getattr(row, "handoff_changed_files", None), "handoff_working_tree_dirty": getattr(row, "handoff_working_tree_dirty", None), "evidence": getattr(row, "evidence_summary", None)}, row.updated_at, 0.25)
         if item: items.append(item)
 
     lexical = [_lexical_score(item, task) for item in items]

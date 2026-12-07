@@ -1,14 +1,14 @@
 """Deterministic ranking and token-budgeted packing of context items.
 
 This module is the single implementation used by both the framework API and
-the ContextOS server (``app.services.context_pack``).
+the Synapse server (``app.services.context_pack``).
 """
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-from contextos.scoring import LexicalScorer, RelevanceScorer
-from contextos.types import ContextItem, ContextPack
+from synapse.scoring import LexicalScorer, RelevanceScorer
+from synapse.types import ContextItem, ContextPack
 
 MIN_BUDGET_TOKENS = 128
 MAX_BUDGET_TOKENS = 32000
@@ -59,7 +59,7 @@ def pack_context(
 
     ranked = sorted(zip(items, final_scores), key=lambda pair: pair[1], reverse=True)
 
-    lines = [f"# ContextOS handoff: {project_name if project_name is not None else 'Project'}", "", PREAMBLE]
+    lines = [f"# Synapse handoff: {project_name if project_name is not None else 'Project'}", "", PREAMBLE]
     token_limit_chars = budget * 4
     if task.strip():
         task_budget = max(0, token_limit_chars - len("\n".join(lines)) - 100)

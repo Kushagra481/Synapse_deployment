@@ -1,6 +1,6 @@
 """Add repository file and symbol index tables.
 
-This migration assumes the original ContextOS tables already exist, as they do
+This migration assumes the original Synapse tables already exist, as they do
 for databases bootstrapped by the application's initial schema setup.
 """
 from alembic import op
@@ -20,7 +20,7 @@ def upgrade() -> None:
     bind = op.get_bind()
     existing_tables = set(sa.inspect(bind).get_table_names())
     if "repositories" not in existing_tables:
-        raise RuntimeError("Start ContextOS once to bootstrap its existing schema before applying this migration.")
+        raise RuntimeError("Start Synapse once to bootstrap its existing schema before applying this migration.")
     repository_columns = {column["name"] for column in sa.inspect(bind).get_columns("repositories")}
     if "owner_subject" not in repository_columns:
         op.add_column(

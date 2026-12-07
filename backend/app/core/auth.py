@@ -144,7 +144,10 @@ def verify_password(password: str, encoded: str) -> bool:
 def issue_token(username: str) -> tuple[str, int]:
     expires_at = int(time.time()) + max(300, min(settings.AUTH_TOKEN_TTL_SECONDS, 604800))
     payload = _b64(
-        json.dumps({"sub": username, "exp": expires_at}, separators=(",", ":")).encode("utf-8")
+        json.dumps(
+            {"sub": username, "exp": expires_at, "iatm": int(time.time() * 1000)},
+            separators=(",", ":"),
+        ).encode("utf-8")
     )
     signature = _b64(
         hmac.new(settings.SECRET_KEY.encode("utf-8"), payload.encode("ascii"), hashlib.sha256).digest()
@@ -157,6 +160,12 @@ def decode_token(token: str) -> str | None:
 
     This does not check that the account still exists; callers must do that.
     """
+    claims = decode_claims(token)
+    return claims["sub"] if claims else None
+
+
+def decode_claims(token: str) -> dict | None:
+    """Return verified claims ({"sub", "exp", "iatm"}) or None."""
     try:
         payload, signature = token.split(".", 1)
         expected_signature = _b64(
@@ -176,7 +185,8 @@ def decode_token(token: str) -> str | None:
             or expiration <= int(time.time())
         ):
             return None
-        return username
+        issued = claims.get("iatm")
+        return {"sub": username, "exp": expiration, "iatm": issued if isinstance(issued, int) else 0}
     except (ValueError, TypeError, json.JSONDecodeError):
         return None
 

@@ -1,31 +1,21 @@
-"""ContextOS framework: save project context and build token-budgeted handoffs.
+"""Deprecated alias for the :mod:`synapse` package (the project was renamed).
 
-The public API depends only on the Python standard library. Importing it does
-not start FastAPI, connect to PostgreSQL or Neo4j, read ``.env`` files, or call
-any LLM/embedding provider.
+``import contextos`` and ``from contextos.packing import ...`` keep working
+for now; new code should import :mod:`synapse`.
 """
-from contextos.client import ContextOS, SecretContentError
-from contextos.packing import estimate_tokens, pack_context
-from contextos.safety import contains_secret
-from contextos.scoring import LexicalScorer, RelevanceScorer, lexical_score
-from contextos.storage import ContextStore, InMemoryStore, SQLiteStore
-from contextos.types import ContextItem, ContextPack
+import sys as _sys
+import warnings as _warnings
 
-__version__ = "0.1.0"
+import synapse as _synapse
+from synapse import *  # noqa: F401,F403
+from synapse import __all__, __version__  # noqa: F401
+from synapse import client, packing, safety, scoring, storage, types  # noqa: F401
 
-__all__ = [
-    "ContextOS",
-    "ContextItem",
-    "ContextPack",
-    "ContextStore",
-    "InMemoryStore",
-    "SQLiteStore",
-    "RelevanceScorer",
-    "LexicalScorer",
-    "SecretContentError",
-    "contains_secret",
-    "estimate_tokens",
-    "lexical_score",
-    "pack_context",
-    "__version__",
-]
+_warnings.warn(
+    "The 'contextos' package was renamed to 'synapse'; import synapse instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
+
+for _name in ("client", "packing", "safety", "scoring", "storage", "types"):
+    _sys.modules[f"{__name__}.{_name}"] = getattr(_synapse, _name)

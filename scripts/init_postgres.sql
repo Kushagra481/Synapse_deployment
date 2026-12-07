@@ -1,4 +1,4 @@
--- ContextOS PostgreSQL initialization script
+-- Synapse PostgreSQL initialization script
 -- Runs once when the container is first created.
 
 -- Enable pgvector extension for semantic embeddings

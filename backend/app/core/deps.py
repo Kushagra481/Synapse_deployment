@@ -1,5 +1,5 @@
 """
-ContextOS — FastAPI Shared Dependencies
+Synapse — FastAPI Shared Dependencies
 
 Injectable dependencies for database sessions, graph sessions,
 and other cross-cutting concerns.

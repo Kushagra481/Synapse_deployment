@@ -1,4 +1,4 @@
-# ContextOS test and benchmark results
+# Synapse test and benchmark results
 
 - Generated: 2026-10-25T17:12:38+00:00
 - Benchmark fixture commit: `ec75fcec062b1547a7c0e573eeb5fb59b086b226`

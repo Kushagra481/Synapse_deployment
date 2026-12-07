@@ -1,5 +1,5 @@
 """
-ContextOS — Application Settings
+Synapse — Application Settings
 
 Uses Pydantic BaseSettings for environment variable loading.
 All configuration comes from the .env file or environment variables.
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     # ── Application ───────────────────────────────────────────────────────────
-    APP_NAME: str = "ContextOS"
+    APP_NAME: str = "Synapse"
     APP_VERSION: str = "0.1.0"
     APP_ENV: str = "development"
     APP_DEBUG: bool = False
@@ -41,6 +41,21 @@ class Settings(BaseSettings):
     AUTH_SIGNUP_ENABLED: bool = False
     AUTH_SIGNUP_CODE: str = ""
     AUTH_SIGNUP_MAX_ACCOUNTS: int = 100
+    # Workspace admins (manage accounts, resets, invitations). Comma-separated;
+    # empty means every environment-configured account is an admin.
+    AUTH_ADMIN_USERNAMES: str = ""
+    AUTH_RESET_CODE_TTL_HOURS: int = 24
+    # Retention windows in days; 0 keeps data forever. Applied every
+    # RETENTION_INTERVAL_HOURS while any window is set, or on demand by an admin.
+    RETENTION_AUDIT_DAYS: int = 0
+    RETENTION_DELETED_FACTS_DAYS: int = 0
+    RETENTION_SESSION_ARTIFACT_DAYS: int = 0
+    RETENTION_INDEX_JOB_DAYS: int = 0
+    RETENTION_AUTH_CODE_DAYS: int = 30
+    RETENTION_INTERVAL_HOURS: int = 24
+    # Experimental: add symbols one call/inheritance edge from the top lexical
+    # hits as a ranking signal. Off by default; see scripts/run_ablation.py.
+    SEARCH_CALL_GRAPH_SIGNAL: bool = False
 
     # ── PostgreSQL ────────────────────────────────────────────────────────────
     # Keep credentials out of source defaults; deployments provide this through
@@ -98,6 +113,20 @@ class Settings(BaseSettings):
     MAX_INDEXED_TOTAL_BYTES: int = 104857600  # 100 MB per indexing run
     # Comma-separated absolute/relative roots that local indexing is allowed to read.
     REPO_ALLOWED_ROOTS: str = ".repo_cache"
+    # Opt-in cloning of public HTTPS repositories (off by default).
+    REMOTE_CLONE_ENABLED: bool = False
+    REMOTE_CLONE_ALLOWED_HOSTS: str = "github.com,gitlab.com,bitbucket.org"
+    REMOTE_CLONE_DIR: str = ".repo_cache/remote"
+    REMOTE_CLONE_MAX_MB: int = 500
+    REMOTE_CLONE_TIMEOUT_SECONDS: int = 300
+    # Background indexing jobs that may run at once in one API process.
+    INDEX_MAX_CONCURRENT_JOBS: int = 1
+    MAX_RELATIONS_PER_INDEX: int = 100000
+    # Session evidence: diff stats are captured when a session completes; the
+    # unified patch (secret-filtered, size-capped) can be turned off.
+    SESSION_CAPTURE_DIFFS: bool = True
+    SESSION_CAPTURE_PATCHES: bool = True
+    SESSION_DIFF_MAX_BYTES: int = 200000
 
     # ── Logging ───────────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"

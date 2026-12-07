@@ -14,7 +14,7 @@ async def test_graph_projection_contains_import_edges_not_source_bodies(
     root.mkdir()
     repo = Repo.init(root)
     with repo.config_writer() as config:
-        config.set_value("user", "name", "ContextOS Graph Test")
+        config.set_value("user", "name", "Synapse Graph Test")
         config.set_value("user", "email", "graph@example.invalid")
     (root / "main.py").write_text(
         "import helper\n\ndef run():\n    return 'must-not-enter-graph'\n", encoding="utf-8"

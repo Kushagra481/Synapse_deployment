@@ -11,7 +11,7 @@ def _repo(path: Path) -> Repo:
     path.mkdir(parents=True)
     repo = Repo.init(path)
     with repo.config_writer() as config:
-        config.set_value("user", "name", "ContextOS Eval")
+        config.set_value("user", "name", "Synapse Eval")
         config.set_value("user", "email", "eval@example.invalid")
     (path / "auth.py").write_text(
         "def verify_user_token(token: str) -> bool:\n"

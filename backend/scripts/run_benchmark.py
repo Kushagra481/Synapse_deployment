@@ -1,4 +1,4 @@
-"""Run ContextOS retrieval and handoff-recovery benchmarks.
+"""Run Synapse retrieval and handoff-recovery benchmarks.
 
 The script creates a disposable Git repository, indexes it through the real
 repository-index service, runs saved evaluation cases through the production
@@ -150,14 +150,14 @@ RESUME_BUDGETS = [128, 512, 1200]
 def create_fixture(root: Path) -> str:
     repository = Repo.init(root)
     with repository.config_writer() as config:
-        config.set_value("user", "name", "ContextOS benchmark")
+        config.set_value("user", "name", "Synapse benchmark")
         config.set_value("user", "email", "benchmark@example.invalid")
     for relative_path, content in FIXTURE_FILES.items():
         path = root / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
     repository.index.add(list(FIXTURE_FILES))
-    repository.index.commit("Create deterministic ContextOS benchmark fixture")
+    repository.index.commit("Create deterministic Synapse benchmark fixture")
     return repository.head.commit.hexsha
 
 
@@ -166,7 +166,7 @@ def markdown_report(
 ) -> str:
     resume_mode = resume_summary["agent_mode"]
     lines = [
-        "# ContextOS test and benchmark results",
+        "# Synapse test and benchmark results",
         "",
         f"- Generated: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
         f"- Benchmark fixture commit: `{commit_sha}`",
@@ -332,7 +332,7 @@ def run_agent_command(command: str, payload: dict, timeout_seconds: int) -> tupl
 
     started = time.perf_counter()
     try:
-        with tempfile.TemporaryDirectory(prefix="contextos-fresh-agent-") as cwd:
+        with tempfile.TemporaryDirectory(prefix="synapse-fresh-agent-") as cwd:
             completed = subprocess.run(
                 argv,
                 input=json.dumps(payload, ensure_ascii=False),
@@ -562,7 +562,7 @@ async def run(
     settings.TYPESAFE_API_KEY = ""
 
     try:
-        with tempfile.TemporaryDirectory(prefix="contextos-benchmark-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="synapse-benchmark-") as temp_dir:
             fixture_root = Path(temp_dir) / "fixture"
             fixture_root.mkdir()
             commit_sha = create_fixture(fixture_root)
@@ -575,7 +575,7 @@ async def run(
             try:
                 async with session_factory() as db:
                     repository = Repository(
-                        name="contextos-benchmark-fixture",
+                        name="synapse-benchmark-fixture",
                         owner_subject="benchmark",
                         local_path=str(fixture_root),
                         default_branch="main",
@@ -632,7 +632,7 @@ def main() -> None:
         "--output",
         type=Path,
         default=Path(__file__).resolve().parents[2] / "test_results.md",
-        help="Markdown file to write (default: contextos/test_results.md)",
+        help="Markdown file to write (default: synapse/test_results.md)",
     )
     parser.add_argument(
         "--verification",

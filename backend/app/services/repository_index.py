@@ -1,16 +1,17 @@
 """Read-only, incremental repository indexing and lexical code retrieval."""
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import hashlib
 import os
 import re
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable, Optional
 
 from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
@@ -19,8 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tree_sitter import Language, Parser
 
 from app.core.config import settings
-from contextos.safety import SECRET_CONTENT_PATTERNS, contains_secret  # noqa: F401 - SECRET_CONTENT_PATTERNS is re-exported
-from app.models.code_index import CodeImport, CodeSymbol, IndexedFile, RepositoryIndexState
+from synapse.safety import SECRET_CONTENT_PATTERNS, contains_secret  # noqa: F401 - SECRET_CONTENT_PATTERNS is re-exported
+from app.models.code_index import CodeImport, CodeRelation, CodeSymbol, IndexedFile, RepositoryIndexState
+from app.services.code_relations import extract_relations, resolve_relations
 from app.models.memory_fact import ProjectMemoryFact
 from app.models.repository import IngestionStatus, Repository
 from app.services.embeddings import embed_code_items, embedding_text
@@ -103,10 +105,19 @@ class FileSnapshot:
     parser: str
     symbols: list[dict[str, Any]]
     imports: list[dict[str, Any]]
+    relations: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _stable_id(value: str) -> str:
+    # The "contextos:" namespace predates the Synapse rename; changing it would change every stored ID.
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "contextos:" + value))
+
+
+def _symbol_id(repository_id: str, relative_path: str, symbol: dict[str, Any]) -> str:
+    return _stable_id(
+        f"symbol:{repository_id}:{relative_path}:"
+        f"{symbol['qualified_name']}:{symbol['start_line']}:{symbol['kind']}"
+    )
 
 
 def _allowed_roots() -> list[Path]:
@@ -117,6 +128,9 @@ def _allowed_roots() -> list[Path]:
     for value in raw_roots:
         path = Path(value).expanduser()
         roots.append(path.resolve())
+    if settings.REMOTE_CLONE_ENABLED:
+        # Synapse-managed clones live here; only readable while cloning is enabled.
+        roots.append(Path(settings.REMOTE_CLONE_DIR).expanduser().resolve())
     return roots
 
 
@@ -384,9 +398,11 @@ def _parse_file(relative_path: str, raw: bytes, commit_sha: str | None) -> FileS
     parser_name = "tree_sitter" if language else "fallback"
     symbols: list[dict[str, Any]] = []
     imports: list[dict[str, Any]] = []
+    relations: list[dict[str, Any]] = []
     if language:
         tree, symbols, has_error = _tree_sitter_parse(text, language)
         imports = _tree_sitter_imports(tree, raw, language)
+        relations = extract_relations(tree, language, symbols)
         if has_error:
             parser_name = "tree_sitter_partial"
     if not symbols:
@@ -402,6 +418,7 @@ def _parse_file(relative_path: str, raw: bytes, commit_sha: str | None) -> FileS
         parser=parser_name,
         symbols=symbols,
         imports=imports,
+        relations=relations,
     )
 
 
@@ -451,10 +468,46 @@ def _working_tree_files(root: Path, git_repo: Repo) -> tuple[list[Path], int]:
     return kept, skipped
 
 
+ProgressCallback = Callable[[str, int, int, Optional[str]], Awaitable[None]]
+
+
+async def _no_progress(phase: str, done: int, total: int, current: Optional[str] = None) -> None:
+    return None
+
+
+def _read_and_parse(path: Path, root: Path, commit_sha: str | None) -> tuple[str, Any]:
+    """Read and parse one candidate file off the event loop.
+
+    Returns ("skip", None), ("ok", FileSnapshot), or ("size", byte_size).
+    """
+    size = path.stat().st_size
+    if size > settings.MAX_FILE_SIZE_BYTES:
+        return "skip", None
+    raw = path.read_bytes()
+    if b"\x00" in raw:
+        return "skip", len(raw)
+    try:
+        snapshot = _parse_file(path.relative_to(root).as_posix(), raw, commit_sha)
+    except (UnicodeDecodeError, ValueError):
+        return "skip", len(raw)
+    if _is_secret_content(snapshot.content):
+        return "skip", len(raw)
+    return "ok", snapshot
+
+
 async def index_repository(
-    db: AsyncSession, repository: Repository, force: bool = False
+    db: AsyncSession,
+    repository: Repository,
+    force: bool = False,
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
-    """Index a safe snapshot of a local Git working tree without modifying it."""
+    """Index a safe snapshot of a local Git working tree without modifying it.
+
+    ``progress`` (optional) is awaited with (phase, done, total, current_path)
+    as indexing advances; file reads and parsing run in a worker thread so the
+    server keeps serving requests during long runs.
+    """
+    report = progress or _no_progress
     repository_id = repository.id
     repository_name = repository.name
     root, git_repo = validate_repository_path(repository.local_path)
@@ -474,37 +527,31 @@ async def index_repository(
     repository.ingestion_error = None
     await db.commit()
     try:
-        paths, skipped_count = _working_tree_files(root, git_repo)
+        await report("scanning", 0, 0, None)
+        paths, skipped_count = await asyncio.to_thread(_working_tree_files, root, git_repo)
         snapshots: list[FileSnapshot] = []
         total_bytes = 0
-        for path in paths:
+        total_paths = len(paths)
+        await report("parsing", 0, total_paths, None)
+        for position, path in enumerate(paths, start=1):
             try:
-                size = path.stat().st_size
-                if size > settings.MAX_FILE_SIZE_BYTES:
-                    skipped_count += 1
-                    continue
-                total_bytes += size
-                if total_bytes > settings.MAX_INDEXED_TOTAL_BYTES:
-                    raise RepositoryIndexError(
-                        "Repository exceeds the configured total byte limit for one indexing run."
-                    )
-                raw = path.read_bytes()
-                if b"\x00" in raw:
-                    skipped_count += 1
-                    continue
-                snapshot = _parse_file(path.relative_to(root).as_posix(), raw, commit_sha)
-                if _is_secret_content(snapshot.content):
-                    skipped_count += 1
-                    continue
-                snapshots.append(snapshot)
-            except RepositoryIndexError:
-                raise
+                outcome, value = await asyncio.to_thread(_read_and_parse, path, root, commit_sha)
             except OSError as exc:
                 raise RepositoryIndexError(
                     "Could not read a candidate file; the refresh was cancelled to preserve the existing index."
                 ) from exc
-            except (UnicodeDecodeError, ValueError):
+            if outcome == "skip":
                 skipped_count += 1
+                if value:
+                    total_bytes += value
+            else:
+                total_bytes += value.byte_size
+                snapshots.append(value)
+            if total_bytes > settings.MAX_INDEXED_TOTAL_BYTES:
+                raise RepositoryIndexError(
+                    "Repository exceeds the configured total byte limit for one indexing run."
+                )
+            await report("parsing", position, total_paths, path.relative_to(root).as_posix())
 
         available_paths = {snapshot.relative_path for snapshot in snapshots}
         for snapshot in snapshots:
@@ -538,6 +585,7 @@ async def index_repository(
 
         embedding_limit = max(settings.MAX_EMBEDDINGS_PER_INDEX, 0)
         embedded_items = pending_symbols[:embedding_limit]
+        await report("embedding", 0, len(embedded_items), None)
         embedding_batch = await embed_code_items(
             [embedding_text(file.relative_path, symbol) for file, symbol in embedded_items]
         )
@@ -558,7 +606,8 @@ async def index_repository(
             await db.execute(delete(CodeSymbol).where(CodeSymbol.file_id == row.id))
             await db.delete(row)
 
-        for snapshot in snapshots:
+        for written, snapshot in enumerate(snapshots, start=1):
+            await report("writing", written, len(snapshots), snapshot.relative_path)
             prior = existing.get(snapshot.relative_path)
             if prior and prior.content_sha256 == snapshot.content_sha256 and not force:
                 prior.indexed_commit_sha = commit_sha
@@ -593,10 +642,7 @@ async def index_repository(
             for symbol in snapshot.symbols:
                 db.add(
                     CodeSymbol(
-                        id=_stable_id(
-                            f"symbol:{repository_id}:{snapshot.relative_path}:"
-                            f"{symbol['qualified_name']}:{symbol['start_line']}:{symbol['kind']}"
-                        ),
+                        id=_symbol_id(repository_id, snapshot.relative_path, symbol),
                         repository_id=repository_id,
                         file_id=file_row.id,
                         **symbol,
@@ -615,6 +661,27 @@ async def index_repository(
                         **import_row,
                     )
                 )
+
+        # Calls and inheritance are recomputed from every parsed file on each run.
+        await report("relations", 0, 0, None)
+        await db.execute(delete(CodeRelation).where(CodeRelation.repository_id == repository_id))
+        relation_rows = resolve_relations(
+            snapshots,
+            lambda path, symbol: _symbol_id(repository_id, path, symbol),
+            max(settings.MAX_RELATIONS_PER_INDEX, 0),
+        )
+        for row in relation_rows:
+            db.add(
+                CodeRelation(
+                    id=_stable_id(
+                        f"relation:{repository_id}:{row['source_symbol_id']}:{row['relation']}:"
+                        f"{row['target_name']}:{row['start_line']}"
+                    ),
+                    repository_id=repository_id,
+                    **row,
+                )
+            )
+        relation_count = len(relation_rows)
 
         state = await db.get(RepositoryIndexState, repository_id)
         now = datetime.now(timezone.utc)
@@ -712,6 +779,7 @@ async def index_repository(
         repository.last_ingested_at = now.isoformat()
         repository.ingestion_error = None
         await db.commit()
+        await report("graph", 0, 0, None)
         graph_sync_status = await sync_repository_graph(
             db, repository_id, repository_name, commit_sha
         )
@@ -734,6 +802,7 @@ async def index_repository(
             "embedding_model": embedding_config,
             "embedding_count": stored_embedding_count,
             "import_count": import_count,
+            "relation_count": relation_count,
             "graph_sync_status": graph_sync_status,
             "indexed_at": now.isoformat(),
         }
@@ -789,6 +858,51 @@ async def get_index_status(db: AsyncSession, repository_id: str) -> dict[str, An
     }
 
 
+ABLATABLE_SIGNALS = frozenset({"exact_symbol", "semantic", "graph_import", "call_graph"})
+
+
+async def _call_graph_neighbors(
+    db: AsyncSession, repository_id: str, symbol_ids: list[str], path_filter: str | None
+) -> list[tuple[CodeSymbol, IndexedFile]]:
+    """Symbols one resolved call/inheritance edge away from the top lexical hits.
+
+    Uses the relational ``code_relations`` table, so it works without Neo4j.
+    Neighbors linked to more seeds rank first.
+    """
+    if not symbol_ids:
+        return []
+    seeds = set(symbol_ids)
+    edges = (
+        await db.execute(
+            select(CodeRelation.source_symbol_id, CodeRelation.target_symbol_id).where(
+                CodeRelation.repository_id == repository_id,
+                CodeRelation.target_symbol_id.is_not(None),
+                or_(
+                    CodeRelation.source_symbol_id.in_(symbol_ids),
+                    CodeRelation.target_symbol_id.in_(symbol_ids),
+                ),
+            ).limit(2000)
+        )
+    ).all()
+    weight: dict[str, int] = {}
+    for source_id, target_id in edges:
+        for neighbor, other in ((target_id, source_id), (source_id, target_id)):
+            if other in seeds and neighbor not in seeds:
+                weight[neighbor] = weight.get(neighbor, 0) + 1
+    if not weight:
+        return []
+    neighbor_ids = sorted(weight, key=lambda key: -weight[key])[:100]
+    statement = (
+        select(CodeSymbol, IndexedFile)
+        .join(IndexedFile, IndexedFile.id == CodeSymbol.file_id)
+        .where(CodeSymbol.repository_id == repository_id, CodeSymbol.id.in_(neighbor_ids))
+    )
+    if path_filter:
+        statement = statement.where(IndexedFile.relative_path.ilike(f"%{path_filter}%"))
+    rows = (await db.execute(statement)).all()
+    return sorted(rows, key=lambda row: -weight.get(row[0].id, 0))
+
+
 def _lexical_score(query: str, tokens: list[str], symbol: CodeSymbol, file: IndexedFile) -> float:
     name = symbol.name.lower()
     qualified = symbol.qualified_name.lower()
@@ -837,11 +951,24 @@ async def search_code(
     limit: int = 20,
     path_filter: str | None = None,
     ranking_profile: str = "hybrid",
+    disabled_signals: frozenset[str] | set[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Fuse exact, lexical, optional semantic, and graph-neighbor evidence."""
+    """Fuse exact, lexical, optional semantic, and graph-neighbor evidence.
+
+    ``disabled_signals`` turns individual hybrid channels off (``exact_symbol``,
+    ``semantic``, ``graph_import``, ``call_graph``); it exists for ranking
+    ablations and is not exposed through the REST API.
+    """
     if ranking_profile not in {"lexical", "hybrid", "jev"}:
         raise RepositoryIndexError("Unsupported retrieval profile.")
+    unknown_signals = set(disabled_signals) - ABLATABLE_SIGNALS
+    if unknown_signals:
+        raise RepositoryIndexError(f"Unknown ranking signals: {sorted(unknown_signals)}")
     hybrid_profile = ranking_profile in {"hybrid", "jev"}
+
+    def channel_on(name: str) -> bool:
+        return hybrid_profile and name not in disabled_signals
+
     started = time.perf_counter()
     state = await get_index_status(db, repository_id)
     tokens = list(dict.fromkeys(re.findall(r"[A-Za-z_][A-Za-z0-9_]{1,}", query.lower())))[:12]
@@ -880,7 +1007,7 @@ async def search_code(
     )[:100]
 
     exact_rows = []
-    if hybrid_profile:
+    if channel_on("exact_symbol"):
         exact_rows = (
             await db.execute(
                 select(CodeSymbol, IndexedFile)
@@ -901,7 +1028,7 @@ async def search_code(
             ]
 
     channels: dict[str, list[tuple[CodeSymbol, IndexedFile]]] = {"lexical": lexical_rows}
-    if hybrid_profile and exact_rows:
+    if exact_rows:
         channels["exact_symbol"] = exact_rows
 
     vector_status = (
@@ -912,7 +1039,7 @@ async def search_code(
         else "database_not_postgres"
     )
     dialect = db.bind.dialect.name if db.bind is not None else ""
-    if hybrid_profile and dialect == "postgresql" and settings.EMBEDDINGS_ALLOW_SOURCE_UPLOAD:
+    if channel_on("semantic") and dialect == "postgresql" and settings.EMBEDDINGS_ALLOW_SOURCE_UPLOAD:
         vector_batch = await embed_code_items([query])
         vector_status = vector_batch.status
         if vector_batch.vectors and vector_batch.vectors[0] is not None:
@@ -931,7 +1058,7 @@ async def search_code(
     base_file_ids = list(dict.fromkeys(file.id for _, file in lexical_rows[:12]))
     related_ids = (
         await related_file_ids(repository_id, base_file_ids)
-        if hybrid_profile
+        if channel_on("graph_import")
         else []
     )
     related_rows: list[tuple[CodeSymbol, IndexedFile]] = []
@@ -948,9 +1075,22 @@ async def search_code(
         if related_rows:
             channels["graph_import"] = related_rows
 
+    if settings.SEARCH_CALL_GRAPH_SIGNAL and channel_on("call_graph"):
+        call_rows = await _call_graph_neighbors(
+            db, repository_id, [symbol.id for symbol, _ in lexical_rows[:12]], path_filter
+        )
+        if call_rows:
+            channels["call_graph"] = call_rows
+
     candidates: dict[str, tuple[CodeSymbol, IndexedFile]] = {}
     signals: dict[str, dict[str, float]] = {}
-    weights = {"lexical": 1.0, "exact_symbol": 1.5, "semantic": 1.0, "graph_import": 0.55}
+    weights = {
+        "lexical": 1.0,
+        "exact_symbol": 1.5,
+        "semantic": 1.0,
+        "graph_import": 0.55,
+        "call_graph": 0.5,
+    }
     rrf_k = 60
     for channel, channel_rows in channels.items():
         for rank, (symbol, file) in enumerate(channel_rows, start=1):

@@ -13,6 +13,9 @@ export default function Login({ configured, signupEnabled = false, onLogin }) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const signingUp = signupEnabled && mode === 'signup'
+  const resetting = mode === 'reset'
+  const [resetCode, setResetCode] = useState('')
+  const newPassword = signingUp || resetting
 
   const switchMode = next => {
     setMode(next)
@@ -24,17 +27,19 @@ export default function Login({ configured, signupEnabled = false, onLogin }) {
   const submit = async event => {
     event.preventDefault()
     setError('')
-    if (signingUp && password !== confirm) {
+    if (newPassword && password !== confirm) {
       setError('Passwords do not match.')
       return
     }
     setLoading(true)
     try {
       if (signingUp) await api.auth.signup({ username, password, invite_code: inviteCode })
+      else if (resetting) await api.auth.resetPassword({ username, code: resetCode, new_password: password })
       else await api.auth.login({ username, password })
       setPassword('')
       setConfirm('')
       setInviteCode('')
+      setResetCode('')
       onLogin()
     } catch (err) {
       setError(err.message)
@@ -43,18 +48,20 @@ export default function Login({ configured, signupEnabled = false, onLogin }) {
     }
   }
 
-  const busyLabel = signingUp ? 'Creating account…' : 'Signing in…'
-  const idleLabel = signingUp ? 'Create account' : 'Sign in'
+  const busyLabel = signingUp ? 'Creating account…' : resetting ? 'Saving password…' : 'Signing in…'
+  const idleLabel = signingUp ? 'Create account' : resetting ? 'Set new password' : 'Sign in'
 
   return <main className="login">
     <section className="card login-card">
       <div className="sidebar-logo" style={{ padding: '0 0 20px', marginBottom: 22 }}>
-        <BrandMark /><div className="brand-text">Context<span>OS</span></div>
+        <BrandMark /><div className="brand-text">Synapse</div>
       </div>
-      <h1 className="page-title" style={{ fontSize: 22 }}>{signingUp ? 'Create account' : 'Sign in'}</h1>
+      <h1 className="page-title" style={{ fontSize: 22 }}>{signingUp ? 'Create account' : resetting ? 'Reset password' : 'Sign in'}</h1>
       <p className="page-subtitle" style={{ marginBottom: 20 }}>
         {signingUp
           ? 'Use the invite code from your workspace operator. New accounts start with no repositories; owners can share projects with you.'
+          : resetting
+          ? 'Enter the one-time reset code a workspace admin gave you, then choose a new password. Other signed-in sessions are signed out.'
           : "Authenticate to access this workspace's repositories and saved context."}
       </p>
       {!configured ? <div className="card" style={{ padding: 14, borderColor: 'rgba(245,158,11,.35)' }}>
@@ -77,26 +84,30 @@ export default function Login({ configured, signupEnabled = false, onLogin }) {
           {signingUp && <p id="signup-username-hint" className="form-hint">3–64 characters: letters, digits, “.”, “_” or “-”. Stored in lowercase.</p>}
         </div>
         <div className="form-group">
-          <label className="form-label" htmlFor="login-password">Password</label>
+          <label className="form-label" htmlFor="login-password">{resetting ? 'New password' : 'Password'}</label>
           <input
             id="login-password"
             className="form-input"
             type="password"
-            autoComplete={signingUp ? 'new-password' : 'current-password'}
+            autoComplete={newPassword ? 'new-password' : 'current-password'}
             value={password}
             onChange={event => setPassword(event.target.value)}
             required
-            minLength={signingUp ? 12 : undefined}
+            minLength={newPassword ? 12 : undefined}
             maxLength="1024"
-            aria-describedby={signingUp ? 'signup-password-hint' : undefined}
+            aria-describedby={newPassword ? 'signup-password-hint' : undefined}
           />
-          {signingUp && <p id="signup-password-hint" className="form-hint">At least 12 characters.</p>}
+          {newPassword && <p id="signup-password-hint" className="form-hint">At least 12 characters.</p>}
         </div>
+        {newPassword && <div className="form-group">
+          <label className="form-label" htmlFor="signup-confirm">Confirm password</label>
+          <input id="signup-confirm" className="form-input" type="password" autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} required minLength={12} maxLength="1024" />
+        </div>}
+        {resetting && <div className="form-group">
+          <label className="form-label" htmlFor="reset-code">Reset code</label>
+          <input id="reset-code" className="form-input" type="password" autoComplete="one-time-code" value={resetCode} onChange={event => setResetCode(event.target.value)} required maxLength="256" />
+        </div>}
         {signingUp && <>
-          <div className="form-group">
-            <label className="form-label" htmlFor="signup-confirm">Confirm password</label>
-            <input id="signup-confirm" className="form-input" type="password" autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} required minLength={12} maxLength="1024" />
-          </div>
           <div className="form-group">
             <label className="form-label" htmlFor="signup-invite">Invite code</label>
             <input id="signup-invite" className="form-input" type="password" autoComplete="off" value={inviteCode} onChange={event => setInviteCode(event.target.value)} required maxLength="1024" />
@@ -104,11 +115,12 @@ export default function Login({ configured, signupEnabled = false, onLogin }) {
         </>}
         {error && <p role="alert" className="text-muted" style={{ color: 'var(--accent-red)', marginBottom: 14 }}>{error}</p>}
         <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: '100%', justifyContent: 'center' }}>{loading ? busyLabel : idleLabel}</button>
-        {signupEnabled && <p className="text-muted" style={{ marginTop: 16, textAlign: 'center' }}>
-          {signingUp ? 'Already have an account? ' : 'New to this workspace? '}
-          <button type="button" className="btn-link" onClick={() => switchMode(signingUp ? 'signin' : 'signup')}>
-            {signingUp ? 'Sign in' : 'Create an account'}
-          </button>
+        {mode !== 'signin' ? <p className="text-muted" style={{ marginTop: 16, textAlign: 'center' }}>
+          {signingUp ? 'Already have an account? ' : ''}
+          <button type="button" className="btn-link" onClick={() => switchMode('signin')}>{signingUp ? 'Sign in' : 'Back to sign in'}</button>
+        </p> : <p className="text-muted" style={{ marginTop: 16, textAlign: 'center' }}>
+          {signupEnabled && <>New to this workspace? <button type="button" className="btn-link" onClick={() => switchMode('signup')}>Create an account</button><br /></>}
+          <button type="button" className="btn-link" onClick={() => switchMode('reset')}>Have a reset code?</button>
         </p>}
       </form>}
     </section>

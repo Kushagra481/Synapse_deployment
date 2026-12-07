@@ -1,7 +1,7 @@
 """Shared persistence rules for provenance-aware memory facts.
 
 Both the REST routes in ``app.api.memory`` and the optional
-``app.services.contextos_store.ServerFactStore`` adapter call these functions,
+``app.services.synapse_store.ServerFactStore`` adapter call these functions,
 so validation, conflict detection, supersession, and soft deletion live in one
 place. Callers are responsible for authorization and for committing.
 """

@@ -1,7 +1,7 @@
 """
 ProjectMemory model — the persistent external memory for a repository.
 
-This is one of the most important models in ContextOS.
+This is one of the most important models in Synapse.
 It stores the complete project state that any LLM can read at session start.
 """
 

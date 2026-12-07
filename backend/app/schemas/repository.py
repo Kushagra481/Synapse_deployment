@@ -7,7 +7,9 @@ from app.models.repository import IngestionStatus
 
 class RepositoryCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
-    local_path: str = Field(..., min_length=1, validation_alias=AliasChoices("local_path", "url"))
+    local_path: Optional[str] = Field(None, min_length=1, validation_alias=AliasChoices("local_path", "url"))
+    # Public HTTPS Git URL; Synapse clones it when REMOTE_CLONE_ENABLED is true.
+    remote_url: Optional[str] = Field(None, min_length=8, max_length=1024)
     description: Optional[str] = None
     default_branch: str = Field("main", max_length=255)
     language: Optional[str] = Field(None, validation_alias=AliasChoices("language", "primary_language"))
@@ -25,6 +27,7 @@ class RepositoryResponse(BaseModel):
     name: str
     description: Optional[str]
     local_path: str
+    remote_url: Optional[str] = None
     default_branch: str
     language: Optional[str]
     ingestion_status: IngestionStatus

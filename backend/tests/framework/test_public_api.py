@@ -1,4 +1,4 @@
-"""Tests for the installable `contextos` framework package."""
+"""Tests for the installable `synapse` framework package."""
 from __future__ import annotations
 
 import subprocess
@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-import contextos
-from contextos import (
+import synapse
+from synapse import (
     ContextItem,
-    ContextOS,
+    Synapse,
     ContextStore,
     InMemoryStore,
     LexicalScorer,
@@ -28,7 +28,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 def test_core_import_does_not_load_optional_services():
     """Importing the framework must not pull in the server or its integrations."""
     code = (
-        "import sys, contextos\n"
+        "import sys, synapse\n"
         "heavy = ['app', 'fastapi', 'sqlalchemy', 'pydantic_settings', 'neo4j', 'httpx',"
         " 'openai', 'mcp', 'git', 'tree_sitter', 'numpy', 'asyncpg', 'dotenv']\n"
         "loaded = [m for m in heavy if m in sys.modules or any(k.startswith(m + '.') for k in sys.modules)]\n"
@@ -47,8 +47,8 @@ def test_core_import_does_not_load_optional_services():
 
 
 def test_public_all_is_importable():
-    for name in contextos.__all__:
-        assert hasattr(contextos, name), name
+    for name in synapse.__all__:
+        assert hasattr(synapse, name), name
 
 
 def test_default_stores_satisfy_protocol(tmp_path):
@@ -61,7 +61,7 @@ def test_default_stores_satisfy_protocol(tmp_path):
 @pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
 def test_remember_list_forget_roundtrip(tmp_path, store_kind):
     store = InMemoryStore() if store_kind == "memory" else SQLiteStore(tmp_path / "ctx.db")
-    ctx = ContextOS(store=store)
+    ctx = Synapse(store=store)
     first = ctx.remember("proj", "decision", "Use SQLite", "Single-file storage.", source={"ref": "ADR-1"})
     ctx.remember("proj", "task", "Write docs", "Document the quickstart.")
     ctx.remember("other", "task", "Unrelated", "Should not leak across projects.")
@@ -82,13 +82,13 @@ def test_remember_list_forget_roundtrip(tmp_path, store_kind):
 def test_sqlite_store_persists_across_connections(tmp_path):
     path = tmp_path / "persist.db"
     with SQLiteStore(path) as store:
-        ContextOS(store=store).remember("p", "note", "Kept", "Survives reopen.")
+        Synapse(store=store).remember("p", "note", "Kept", "Survives reopen.")
     with SQLiteStore(path) as store:
-        assert [i.title for i in ContextOS(store=store).items("p")] == ["Kept"]
+        assert [i.title for i in Synapse(store=store).items("p")] == ["Kept"]
 
 
 def test_remember_rejects_secrets_and_empty_values():
-    ctx = ContextOS()
+    ctx = Synapse()
     with pytest.raises(SecretContentError):
         ctx.remember("p", "note", "Key", "aws key AKIAABCDEFGHIJKLMNOP in config")
     with pytest.raises(ValueError):
@@ -99,14 +99,14 @@ def test_remember_rejects_secrets_and_empty_values():
 
 
 def test_build_context_ranks_relevant_items_and_respects_budget():
-    ctx = ContextOS()
+    ctx = Synapse()
     ctx.remember("p", "decision", "Webhook retries", "Retry webhooks with exponential backoff.")
     ctx.remember("p", "note", "Logo colours", "Brand palette is teal and orange.")
     for n in range(40):
         ctx.remember("p", "note", f"Filler {n}", "lorem ipsum " * 40)
 
     pack = ctx.build_context("p", task="fix webhook retry backoff", max_tokens=300)
-    assert pack.text.startswith("# ContextOS handoff: p")
+    assert pack.text.startswith("# Synapse handoff: p")
     assert "## Incoming task\nfix webhook retry backoff" in pack.text
     assert pack.items[0]["title"] == "Webhook retries"
     assert pack.budget_tokens == 300
@@ -158,5 +158,22 @@ def test_example_runs_without_services():
         env={**__import__("os").environ, "PYTHONPATH": str(BACKEND_DIR)},
     )
     assert result.returncode == 0, result.stderr
-    assert "# ContextOS handoff: billing-service" in result.stdout
+    assert "# Synapse handoff: billing-service" in result.stdout
     assert "Retry webhooks with backoff" in result.stdout
+
+
+def test_deprecated_contextos_import_still_works():
+    import importlib
+    import sys
+    import warnings
+
+    sys.modules.pop("contextos", None)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        legacy = importlib.import_module("contextos")
+    assert any(issubclass(w.category, DeprecationWarning) for w in caught)
+    import synapse
+    from contextos.packing import pack_context as legacy_pack
+
+    assert legacy.ContextOS is synapse.Synapse
+    assert legacy_pack is synapse.pack_context
