@@ -415,3 +415,13 @@ input[type='checkbox'] { accent-color: var(--accent); width: 16px; height: 16px;
 
 .graph-empty { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2; width: min(90%, 380px); text-align: center; display: grid; gap: 4px; padding: 12px 14px; border-radius: var(--radius-sm); background: rgba(17,20,25,.9); border: 1px solid var(--border-strong); font-size: 13px; color: var(--text-secondary); }
 .graph-empty strong { color: var(--text-primary); }
+
+.code-reveal {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated, rgba(127, 127, 127, 0.08));
+  word-break: break-all;
+  user-select: all;
+  font-size: 14px;
+}

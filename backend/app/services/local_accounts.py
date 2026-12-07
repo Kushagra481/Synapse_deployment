@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import database
 from app.core.auth import (
     configured_users,
-    decode_token,
+    decode_claims,
     secret_is_valid,
     signup_is_enabled,
 )
@@ -104,18 +104,36 @@ async def _with_session(callback, default):
 
 
 async def resolve_principal(token: str) -> str | None:
-    """Return the account name for a valid token, checking env then database accounts."""
-    username = decode_token(token)
-    if username is None:
+    """Return the account name for a valid token, checking env then database accounts.
+
+    Tokens issued before the account's revocation epoch (password change,
+    sign-out-everywhere, deactivation) are rejected.
+    """
+    from app.services.account_admin import token_is_revoked
+
+    claims = decode_claims(token)
+    if claims is None:
         return None
+    username, issued_ms = claims["sub"], claims["iatm"]
     if username in configured_users():
-        return username
+
+        async def env_lookup(db: AsyncSession) -> str | None:
+            return None if await token_is_revoked(db, username, issued_ms) else username
+
+        # Environment accounts keep working when the database is unreachable.
+        try:
+            database.get_session_factory()
+        except RuntimeError:
+            return username
+        return await _with_session(env_lookup, username)
     if username != normalize_username(username):
         return None
 
     async def lookup(db: AsyncSession) -> str | None:
         account = await find_active_account(db, username)
-        return account.username if account else None
+        if account is None or await token_is_revoked(db, account.username, issued_ms):
+            return None
+        return account.username
 
     return await _with_session(lookup, None)
 
@@ -182,6 +200,7 @@ class SignupRateLimiter:
 
 
 signup_limiter = SignupRateLimiter()
+reset_limiter = SignupRateLimiter(limit=10)
 
 
 def max_accounts() -> int:

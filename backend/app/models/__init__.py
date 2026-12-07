@@ -15,6 +15,7 @@ from app.models.user_account import UserAccount
 from app.models.repository_remote import RepositoryRemote
 from app.models.index_job import IndexJob
 from app.models.session_artifact import SessionArtifact
+from app.models.account_lifecycle import Invitation, PasswordReset, TokenEpoch
 
 __all__ = [
     "Base",
@@ -44,4 +45,7 @@ __all__ = [
     "RepositoryRemote",
     "IndexJob",
     "SessionArtifact",
+    "Invitation",
+    "PasswordReset",
+    "TokenEpoch",
 ]

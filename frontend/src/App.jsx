@@ -9,6 +9,7 @@ import Context from './components/Context'
 import Evaluations from './components/Evaluations'
 import Audit from './components/Audit'
 import Members from './components/Members'
+import Account from './components/Account'
 import Toast from './components/Toast'
 import Login from './components/Login'
 import ContextGraph from './components/graph/ContextGraph'
@@ -90,6 +91,7 @@ export default function App() {
   const canEdit = repoRole === 'owner' || repoRole === 'editor'
   const renderPage = () => {
     if (page === 'repositories') return <Repositories onSelect={selectRepo} />
+    if (page === 'account' && authEnabled) return <Account addToast={addToast} onSignedOut={signOut} />
     if (!repo) return <EmptyState icon={<Icon name="repositories" size={28} />} title="Choose a repository first" action={<button className="btn btn-primary" onClick={() => setPage('repositories')}>Browse repositories</button>}>Open a repository to work with its context.</EmptyState>
     if (repoRole === 'loading') return <Loading label="Checking project access…" />
     if (page === 'overview') return <Overview repo={repo} onNavigate={navigate} nav={visibleNav} />
@@ -112,6 +114,7 @@ export default function App() {
       <nav className="sidebar-nav" aria-label="Workspace">
         <div className="nav-section-label">Workspace</div>
         {navButton({ id: 'repositories', icon: 'repositories', label: 'Repositories' })}
+        {authEnabled && navButton({ id: 'account', icon: 'account', label: 'Account' })}
         {repo && <>
           <div className="nav-section-label nav-repo" title={repo.name}>{repo.name}</div>
           {visibleNav.map(navButton)}
@@ -123,7 +126,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-text">
           <div className="topbar-eyebrow">{repo ? 'Repository' : 'Workspace'}</div>
-          <div className="topbar-title">{repo?.name || 'Repositories'}</div>
+          <div className="topbar-title">{repo?.name || (page === 'account' ? 'Account' : 'Repositories')}</div>
           <div className="topbar-sub">{repo ? <>{repoRole && repoRole !== 'loading' && <span className={'role-pill role-' + repoRole}>{repoRole}</span>}<span className="monospace truncate">{repo.local_path}</span></> : 'Persistent memory for coding agents'}</div>
         </div>
         <div className="topbar-actions">{repo && <button className="btn btn-ghost btn-sm" onClick={leaveRepo}>Switch repository</button>}{authEnabled && <button className="btn btn-ghost btn-sm" onClick={signOut}>Sign out</button>}</div>

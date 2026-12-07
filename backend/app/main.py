@@ -14,7 +14,7 @@ from app.core.database import init_db, close_db
 from app.core.database import get_session_factory
 from app.core.graph import init_graph, close_graph
 from app.core.logging import configure_logging
-from app.api import auth, health, repositories, tasks, decisions, memory, sessions, context, evaluations, audit, memberships
+from app.api import admin, auth, health, repositories, tasks, decisions, memory, sessions, context, evaluations, audit, memberships
 from app.models.audit import AuditEvent
 from app.api.dependencies import require_bearer_auth, require_repository_access
 
@@ -33,7 +33,7 @@ async def _record_audit(request: Request, status_code: int, duration_ms: float) 
         resource_id = next(
             (
                 params[key]
-                for key in ("fact_id", "task_id", "decision_id", "session_id", "case_id")
+                for key in ("fact_id", "task_id", "decision_id", "session_id", "case_id", "username", "invitation_id")
                 if params.get(key)
             ),
             None,
@@ -85,6 +85,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Synapse", description="Persistent, compact project context for coding agents. Memory stays in your database; agents request a task-specific handoff packet.", version=settings.APP_VERSION, docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=settings.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization"])
     app.include_router(auth.router)
+    app.include_router(admin.router)
     app.include_router(health.router, tags=["Health"])
     access_check = [Depends(require_bearer_auth), Depends(require_repository_access)]
     app.include_router(repositories.router, prefix="/repositories", tags=["Repositories"], dependencies=access_check)
@@ -110,13 +111,13 @@ def create_app() -> FastAPI:
                 await _record_audit(request, response.status_code, (time.monotonic() - started) * 1000)
             return response
         if (
-            request.url.path in {"/api/health", "/auth/status", "/auth/login", "/auth/signup", "/openapi.json"}
+            request.url.path in {"/api/health", "/auth/status", "/auth/login", "/auth/signup", "/auth/reset-password", "/openapi.json"}
             or request.url.path.startswith(("/docs", "/redoc"))
             or request.method == "OPTIONS"
         ):
             started = time.monotonic()
             response = await call_next(request)
-            if request.url.path in {"/auth/login", "/auth/signup"}:
+            if request.url.path in {"/auth/login", "/auth/signup", "/auth/reset-password"}:
                 await _record_audit(request, response.status_code, (time.monotonic() - started) * 1000)
             return response
         if not await auth_ready():
@@ -136,7 +137,10 @@ def create_app() -> FastAPI:
         request.state.principal = principal
         started = time.monotonic()
         response = await call_next(request)
-        if request.url.path.startswith("/repositories/"):
+        if request.url.path.startswith(("/repositories/", "/admin/")) or request.url.path in {
+            "/auth/password",
+            "/auth/logout-all",
+        }:
             await _record_audit(request, response.status_code, (time.monotonic() - started) * 1000)
         return response
 

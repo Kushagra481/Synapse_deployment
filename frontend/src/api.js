@@ -14,7 +14,7 @@ async function req(method, path, body) {
   catch { throw new Error('Cannot reach Synapse API. Check that the backend is running and VITE_API_URL is correct.') }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    if (res.status === 401 && path !== '/auth/login' && path !== '/auth/signup') {
+    if (res.status === 401 && !['/auth/login', '/auth/signup', '/auth/reset-password'].includes(path)) {
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(TOKEN_KEY)
       window.dispatchEvent(new Event('synapse:unauthorized'))
     }
@@ -42,6 +42,27 @@ export const api = {
     logout: () => {
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(TOKEN_KEY)
     },
+    me: () => req('GET', '/auth/me'),
+    changePassword: async data => {
+      const result = await req('POST', '/auth/password', data)
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(TOKEN_KEY, result.access_token)
+      return result
+    },
+    logoutAll: () => req('POST', '/auth/logout-all'),
+    resetPassword: async data => {
+      const result = await req('POST', '/auth/reset-password', data)
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(TOKEN_KEY, result.access_token)
+      return result
+    },
+  },
+  admin: {
+    accounts: () => req('GET', '/admin/accounts'),
+    deactivate: username => req('POST', '/admin/accounts/' + encodeURIComponent(username) + '/deactivate'),
+    activate: username => req('POST', '/admin/accounts/' + encodeURIComponent(username) + '/activate'),
+    resetCode: username => req('POST', '/admin/accounts/' + encodeURIComponent(username) + '/reset-code'),
+    invitations: () => req('GET', '/admin/invitations'),
+    createInvitation: data => req('POST', '/admin/invitations', data),
+    revokeInvitation: id => req('DELETE', '/admin/invitations/' + id),
   },
   repos: {
     list: (skip = 0, limit = 100) => req('GET', '/repositories?skip=' + skip + '&limit=' + limit),

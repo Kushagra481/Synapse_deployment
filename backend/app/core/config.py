@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     AUTH_SIGNUP_ENABLED: bool = False
     AUTH_SIGNUP_CODE: str = ""
     AUTH_SIGNUP_MAX_ACCOUNTS: int = 100
+    # Workspace admins (manage accounts, resets, invitations). Comma-separated;
+    # empty means every environment-configured account is an admin.
+    AUTH_ADMIN_USERNAMES: str = ""
+    AUTH_RESET_CODE_TTL_HOURS: int = 24
 
     # ── PostgreSQL ────────────────────────────────────────────────────────────
     # Keep credentials out of source defaults; deployments provide this through
