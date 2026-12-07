@@ -8,11 +8,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import require_repository_owner
-from app.core.auth import auth_is_configured, configured_users
+from app.core.auth import configured_users
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.membership import ProjectMembership
 from app.models.repository import Repository
+from app.services.local_accounts import auth_ready, find_active_account
 
 
 router = APIRouter()
@@ -27,13 +28,21 @@ class MembershipUpdate(BaseModel):
     role: Literal["editor", "viewer"]
 
 
-def _require_configured_accounts() -> dict[str, str]:
-    if not settings.AUTH_ENABLED or not auth_is_configured():
+async def _require_accounts_enabled() -> None:
+    if not settings.AUTH_ENABLED or not await auth_ready():
         raise HTTPException(
             status_code=503,
             detail="Repository sharing requires authentication and configured user accounts.",
         )
-    return configured_users()
+
+
+async def _resolve_account(db: AsyncSession, raw_username: str) -> str | None:
+    """Return the canonical name of an env-configured or signed-up account."""
+    username = raw_username.strip()
+    if username and username in configured_users():
+        return username
+    account = await find_active_account(db, username) if username else None
+    return account.username if account else None
 
 
 async def _require_repo(db: AsyncSession, repo_id: str) -> Repository:
@@ -77,9 +86,9 @@ async def add_member(
     repo_id: str, payload: MembershipCreate, db: AsyncSession = Depends(get_db)
 ):
     repository = await _require_repo(db, repo_id)
-    users = _require_configured_accounts()
-    username = payload.username.strip()
-    if not username or username not in users:
+    await _require_accounts_enabled()
+    username = await _resolve_account(db, payload.username)
+    if not username:
         raise HTTPException(
             status_code=422,
             detail="Choose a username from the configured workspace accounts.",

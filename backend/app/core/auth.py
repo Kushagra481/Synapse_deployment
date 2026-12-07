@@ -1,9 +1,10 @@
-"""Signed bearer authentication for configured workspace users.
+"""Signed bearer authentication for workspace users.
 
 Passwords are stored as scrypt verifiers, never as plaintext. Tokens are
 short-lived and signed with the deployment SECRET_KEY. AUTH_USERS_JSON is an
 optional username-to-verifier map; the legacy single-user settings remain
-supported for existing deployments.
+supported for existing deployments. Optional invite-code signup stores
+additional accounts in the database (see app.services.local_accounts).
 """
 from __future__ import annotations
 
@@ -73,13 +74,34 @@ def configured_users() -> dict[str, str]:
     return {}
 
 
-def auth_is_configured() -> bool:
-    secret = settings.SECRET_KEY.encode("utf-8")
-    return bool(
-        configured_users()
-        and len(secret) >= 32
+def secret_is_valid() -> bool:
+    return (
+        len(settings.SECRET_KEY.encode("utf-8")) >= 32
         and settings.SECRET_KEY != "dev-secret-key-change-in-production"
     )
+
+
+def signup_is_enabled() -> bool:
+    """Self-service signup requires an explicit opt-in plus an invite code."""
+    return bool(
+        settings.AUTH_SIGNUP_ENABLED
+        and len(settings.AUTH_SIGNUP_CODE.strip()) >= 12
+        and settings.AUTH_SIGNUP_MAX_ACCOUNTS > 0
+    )
+
+
+def signup_code_matches(candidate: str) -> bool:
+    expected = settings.AUTH_SIGNUP_CODE.strip().encode("utf-8")
+    return bool(expected) and hmac.compare_digest(candidate.strip().encode("utf-8"), expected)
+
+
+def auth_is_configured() -> bool:
+    """Cheap synchronous check: a valid secret plus env accounts or open signup.
+
+    Database-backed accounts are considered by
+    ``app.services.local_accounts.auth_ready``, which callers on async paths use.
+    """
+    return bool(secret_is_valid() and (configured_users() or signup_is_enabled()))
 
 
 def hash_password(password: str) -> str:
@@ -130,7 +152,11 @@ def issue_token(username: str) -> tuple[str, int]:
     return f"{payload}.{signature}", expires_at
 
 
-def verify_token(token: str) -> str | None:
+def decode_token(token: str) -> str | None:
+    """Return the token subject if the signature and expiry are valid.
+
+    This does not check that the account still exists; callers must do that.
+    """
     try:
         payload, signature = token.split(".", 1)
         expected_signature = _b64(
@@ -145,7 +171,7 @@ def verify_token(token: str) -> str | None:
         expiration = claims.get("exp")
         if (
             not isinstance(username, str)
-            or username not in configured_users()
+            or not username
             or not isinstance(expiration, int)
             or expiration <= int(time.time())
         ):
@@ -153,3 +179,22 @@ def verify_token(token: str) -> str | None:
         return username
     except (ValueError, TypeError, json.JSONDecodeError):
         return None
+
+
+def verify_token(token: str) -> str | None:
+    """Verify a token for an environment-configured account only."""
+    username = decode_token(token)
+    if username is None or username not in configured_users():
+        return None
+    return username
+
+
+_dummy_verifier: str | None = None
+
+
+def dummy_verifier() -> str:
+    """A throwaway verifier so unknown usernames cost the same scrypt work."""
+    global _dummy_verifier
+    if _dummy_verifier is None:
+        _dummy_verifier = hash_password(secrets.token_urlsafe(24))
+    return _dummy_verifier

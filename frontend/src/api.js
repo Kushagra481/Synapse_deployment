@@ -14,7 +14,7 @@ async function req(method, path, body) {
   catch { throw new Error('Cannot reach ContextOS API. Check that the backend is running and VITE_API_URL is correct.') }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    if (res.status === 401 && path !== '/auth/login') {
+    if (res.status === 401 && path !== '/auth/login' && path !== '/auth/signup') {
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(TOKEN_KEY)
       window.dispatchEvent(new Event('contextos:unauthorized'))
     }
@@ -31,6 +31,11 @@ export const api = {
     status: () => req('GET', '/auth/status'),
     login: async data => {
       const result = await req('POST', '/auth/login', data)
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(TOKEN_KEY, result.access_token)
+      return result
+    },
+    signup: async data => {
+      const result = await req('POST', '/auth/signup', data)
       if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(TOKEN_KEY, result.access_token)
       return result
     },
