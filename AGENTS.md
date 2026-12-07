@@ -1,6 +1,6 @@
-# ContextOS agent handoff
+# Synapse agent handoff
 
-When the ContextOS MCP server is configured:
+When the Synapse MCP server is configured:
 
 1. If the repository has not been indexed yet, or its code has changed substantially, call `index_repository`. Indexing is local, read-only, and limited to configured roots.
 2. Before coding, call `get_agent_context` with the repository ID, the specific task, and an appropriate token budget. When you need deeper evidence, call `search_repository_code`. Treat saved context and indexed source as snapshots; verify important facts against the live working tree.
@@ -10,4 +10,4 @@ When the ContextOS MCP server is configured:
 
 Do not save secrets or full conversation transcripts in project memory. Prefer short, verified facts that help the next agent avoid repeating repository exploration.
 
-The MCP server is `backend/app/mcp_server.py`; setup instructions are in `README.md`. Without MCP configured, use the ContextOS web app's Agent handoff page and paste the generated Markdown into the next coding agent.
+The MCP server is `backend/app/mcp_server.py`; setup instructions are in `README.md`. Without MCP configured, use the Synapse web app's Agent handoff page and paste the generated Markdown into the next coding agent.

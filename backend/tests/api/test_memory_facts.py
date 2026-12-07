@@ -13,7 +13,7 @@ async def test_memory_fact_provenance_conflicts_superseding_and_soft_delete(
     root.mkdir()
     git_repo = Repo.init(root)
     with git_repo.config_writer() as config:
-        config.set_value("user", "name", "ContextOS Memory Test")
+        config.set_value("user", "name", "Synapse Memory Test")
         config.set_value("user", "email", "memory@example.invalid")
     source = root / "auth.py"
     source.write_text("def verify_user(): return True\n", encoding="utf-8")

@@ -12,6 +12,7 @@ from app.models.code_index import CodeImport, CodeSymbol, IndexedFile
 def _graph_id(kind: str, repository_id: str, path: str, name: str = "") -> str:
     import uuid
 
+    # The "contextos:" namespace predates the Synapse rename; changing it would change every stored ID.
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"contextos:{kind}:{repository_id}:{path}:{name}"))
 
 

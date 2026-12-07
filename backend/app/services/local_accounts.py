@@ -99,7 +99,7 @@ async def _with_session(callback, default):
         async with factory() as db:
             return await callback(db)
     except Exception as exc:  # database unavailable: fail closed
-        logger.warning("contextos.local_accounts.lookup_failed", error_type=type(exc).__name__)
+        logger.warning("synapse.local_accounts.lookup_failed", error_type=type(exc).__name__)
         return default
 
 

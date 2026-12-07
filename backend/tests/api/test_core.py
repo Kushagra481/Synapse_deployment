@@ -125,7 +125,7 @@ async def test_session_handoff_captures_git_metadata_without_diff_content(
     repo_path.mkdir()
     git_repo = Repo.init(repo_path)
     with git_repo.config_writer() as config:
-        config.set_value("user", "name", "ContextOS Test")
+        config.set_value("user", "name", "Synapse Test")
         config.set_value("user", "email", "test@example.invalid")
     source = repo_path / "module.py"
     source.write_text("def stable(): return 1\n", encoding="utf-8")

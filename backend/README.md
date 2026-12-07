@@ -1,10 +1,10 @@
-# `contextos` Python package
+# `synapse` Python package
 
-`contextos` is the reusable core of ContextOS. You can use it without running the web app. It saves short project-context items (decisions, tasks, bugs, notes) and builds a task-specific Markdown handoff packet for a coding agent, within an approximate token budget.
+`synapse` is the reusable core of Synapse. You can use it without running the web app. It saves short project-context items (decisions, tasks, bugs, notes) and builds a task-specific Markdown handoff packet for a coding agent, within an approximate token budget.
 
 The package depends only on the Python standard library. Importing it does **not** start FastAPI, connect to PostgreSQL or Neo4j, read `.env`, or call an LLM, embedding, or TypeSafe service. A test checks this (`tests/framework/test_public_api.py::test_core_import_does_not_load_optional_services`).
 
-The ContextOS server (`app/`) uses the same packing and secret-detection code, so `pack_context` produces the same Markdown as the REST `/repositories/{id}/context` endpoint when both get the same items and scores.
+The Synapse server (`app/`) uses the same packing and secret-detection code, so `pack_context` produces the same Markdown as the REST `/repositories/{id}/context` endpoint when both get the same items and scores.
 
 ## Install
 
@@ -20,10 +20,10 @@ The package is not published to PyPI.
 ## Quickstart
 
 ~~~python
-from contextos import ContextOS, SQLiteStore
+from synapse import Synapse, SQLiteStore
 
 with SQLiteStore("context.db") as store:          # or SQLiteStore(":memory:")
-    ctx = ContextOS(store=store)
+    ctx = Synapse(store=store)
     ctx.remember("my-app", "decision", "Use SQLite", "Single-file storage for the CLI.")
     ctx.remember("my-app", "task", "Add export", "Export context as JSON.")
 
@@ -44,7 +44,7 @@ python backend/examples/quickstart.py context.db   # persistent SQLite file
 
 | Name | Purpose |
 | --- | --- |
-| `ContextOS(store=None, scorer=None, *, reject_secrets=True)` | Facade. `remember()`, `items()`, `forget()`, `build_context()`. |
+| `Synapse(store=None, scorer=None, *, reject_secrets=True)` | Facade. `remember()`, `items()`, `forget()`, `build_context()`. |
 | `ContextItem` | Dataclass: `kind`, `title`, `content`, `base_score`, `updated_at`, `source`, `id`. |
 | `ContextPack` | Result: `text`, `estimated_tokens`, `budget_tokens`, `included_items`, `available_items`, `omitted_items`, `items`, `to_dict()`. |
 | `pack_context(items, task="", max_tokens=4000, *, project_name=None, scorer=None, scores=None)` | Ranks and packs items without a store. |
@@ -53,7 +53,7 @@ python backend/examples/quickstart.py context.db   # persistent SQLite file
 | `contains_secret`, `SecretContentError` | Credential-pattern detection (shared with the repository indexer). |
 | `estimate_tokens` | `ceil(len(text) / 4)`. This is an estimate, not a model tokenizer. |
 
-The names in `contextos.__all__` are the public surface. Other modules and underscore names may change.
+The names in `synapse.__all__` are the public surface. Other modules and underscore names may change.
 
 ## Behavior notes
 
@@ -73,7 +73,7 @@ class MyStore:
     def list_items(self, project: str) -> list[ContextItem]: ...         # insertion order
     def delete(self, project: str, item_id: str) -> bool: ...
 
-ctx = ContextOS(store=MyStore())
+ctx = Synapse(store=MyStore())
 ~~~
 
 `isinstance(obj, ContextStore)` checks only that the methods exist, not their behavior. The default stores are thread-safe within one process. `SQLiteStore` uses its own `context_items` table and doesn't touch the server's database. To read and write the server's data, use the optional PostgreSQL adapter below.
@@ -85,24 +85,24 @@ class MyScorer:
     def score(self, task: str, items: Sequence[ContextItem]) -> list[float] | None:
         ...  # one score per item, higher = earlier; return None to fall back to lexical
 
-ctx = ContextOS(scorer=MyScorer())
+ctx = Synapse(scorer=MyScorer())
 ~~~
 
 Scorers are synchronous. If a scorer returns `None` or the wrong number of scores, lexical ranking is used instead. A scorer that calls a remote service decides what text leaves the machine. The server's TypeSafe Jev scorer is not part of this package. It stays in `app/services/jev.py`, behind its existing opt-in API key and upload gates.
 
 ### Optional: the server's PostgreSQL data (`ServerFactStore`)
 
-`app.services.contextos_store.ServerFactStore` is a `ContextStore` backed by the server's own `project_memory_facts` table. It lives in the server code, not in this package. That keeps `import contextos` dependency-free, and it needs the server environment: `pip install -r backend/requirements.txt` (SQLAlchemy, asyncpg), with `backend/` on `sys.path`. Nothing selects it automatically, and the server's REST and MCP behaviour doesn't change.
+`app.services.synapse_store.ServerFactStore` is a `ContextStore` backed by the server's own `project_memory_facts` table. It lives in the server code, not in this package. That keeps `import synapse` dependency-free, and it needs the server environment: `pip install -r backend/requirements.txt` (SQLAlchemy, asyncpg), with `backend/` on `sys.path`. Nothing selects it automatically, and the server's REST and MCP behaviour doesn't change.
 
 ~~~python
-from contextos import ContextOS
-from app.services.contextos_store import ServerFactStore
+from synapse import Synapse
+from app.services.synapse_store import ServerFactStore
 
 store = ServerFactStore.from_database_url(
-    "postgresql+asyncpg://user:pass@localhost:5432/contextos",  # the server's DATABASE_URL
+    "postgresql+asyncpg://user:pass@localhost:5432/synapse",  # the server's DATABASE_URL
     principal="alice",                                          # the account you act as
 )
-ctx = ContextOS(store=store)
+ctx = Synapse(store=store)
 ctx.remember(repository_id, "decision", "Retry webhooks", "Exponential backoff, 5 attempts.",
              source={"verified": True, "confidence": 0.9})
 print(ctx.build_context(repository_id, task="fix webhook retries").text)
@@ -114,7 +114,7 @@ print(ctx.build_context(repository_id, task="fix webhook retries").text)
 - **Ordering.** `list_items` returns active facts by creation time, with ties ordered by ID. That is insertion order unless two rows share a timestamp.
 - **Sync and async.** `add`/`list_items`/`delete` run each call in a fresh event loop and raise `RuntimeError` inside a running loop; use `aadd`/`alist_items`/`adelete` there. With your own `async_sessionmaker`, use `NullPool` for the synchronous methods; `from_database_url` does this.
 
-Tests: `backend/tests/test_contextos_store.py` runs on SQLite by default. To run the same scenarios on PostgreSQL, point `CONTEXTOS_TEST_POSTGRES_URL` at a disposable database with the pgvector extension available (for example the `pgvector/pgvector:pg16` image) and run `pytest -m postgres tests/test_contextos_store.py`. CI does this.
+Tests: `backend/tests/test_synapse_store.py` runs on SQLite by default. To run the same scenarios on PostgreSQL, point `SYNAPSE_TEST_POSTGRES_URL` at a disposable database with the pgvector extension available (for example the `pgvector/pgvector:pg16` image) and run `pytest -m postgres tests/test_synapse_store.py`. CI does this.
 
 ## What the package does not include
 
@@ -132,7 +132,7 @@ Version `0.1.0` is pre-1.0. The public names above may still change between mino
 cd backend
 pytest tests/framework                       # framework only (needs the server requirements because tests/conftest.py imports the app)
 pytest --noconftest tests/framework          # framework only, with just `pip install ./backend pytest`
-pytest tests/test_contextos_store.py         # PostgreSQL adapter on SQLite; add CONTEXTOS_TEST_POSTGRES_URL for PostgreSQL
+pytest tests/test_synapse_store.py         # PostgreSQL adapter on SQLite; add SYNAPSE_TEST_POSTGRES_URL for PostgreSQL
 ~~~
 
 ## License

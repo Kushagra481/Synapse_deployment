@@ -1,9 +1,9 @@
 """Build small, portable handoff packets for coding agents."""
 from __future__ import annotations
 from typing import Any
-from contextos.packing import clamp_budget, estimate_tokens, pack_context  # noqa: F401 - estimate_tokens is re-exported
-from contextos.scoring import lexical_score
-from contextos.types import ContextItem
+from synapse.packing import clamp_budget, estimate_tokens, pack_context  # noqa: F401 - estimate_tokens is re-exported
+from synapse.scoring import lexical_score
+from synapse.types import ContextItem
 from app.services.jev import score_relevance
 
 

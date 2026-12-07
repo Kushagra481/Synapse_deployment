@@ -42,7 +42,7 @@ export default function App() {
 
   useEffect(() => {
     const unauthorized = () => setAuthenticated(false)
-    window.addEventListener('contextos:unauthorized', unauthorized)
+    window.addEventListener('synapse:unauthorized', unauthorized)
     Promise.all([api.auth.status(), api.health()])
       .then(([authStatus]) => {
         setAuthEnabled(authStatus.enabled)
@@ -56,7 +56,7 @@ export default function App() {
         setAuthenticated(true)
       })
       .finally(() => setAuthReady(true))
-    return () => window.removeEventListener('contextos:unauthorized', unauthorized)
+    return () => window.removeEventListener('synapse:unauthorized', unauthorized)
   }, [])
 
   // Move focus to the page heading on navigation so keyboard and screen-reader
@@ -81,7 +81,7 @@ export default function App() {
   const leaveRepo = () => { setRepo(null); setRepoRole(null); setPage('repositories') }
   const signOut = () => { api.auth.logout(); setAuthenticated(false); leaveRepo() }
 
-  if (!authReady) return <div className="boot"><Loading label="Connecting to ContextOS…" /></div>
+  if (!authReady) return <div className="boot"><Loading label="Connecting to Synapse…" /></div>
   if (authEnabled && !authenticated) {
     return <Login configured={authConfigured} signupEnabled={signupEnabled} onLogin={() => setAuthenticated(true)} />
   }
@@ -108,7 +108,7 @@ export default function App() {
   return <div className="layout">
     <a className="skip-link" href="#content">Skip to content</a>
     <aside className="sidebar" aria-label="Primary">
-      <div className="brand"><BrandMark /><div className="brand-text">Context<span>OS</span></div></div>
+      <div className="brand"><BrandMark /><div className="brand-text">Synapse</div></div>
       <nav className="sidebar-nav" aria-label="Workspace">
         <div className="nav-section-label">Workspace</div>
         {navButton({ id: 'repositories', icon: 'repositories', label: 'Repositories' })}

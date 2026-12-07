@@ -1,5 +1,5 @@
 const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
-const TOKEN_KEY = 'contextos_access_token'
+const TOKEN_KEY = 'synapse_access_token'
 
 async function req(method, path, body) {
   const opts = { method, headers: {} }
@@ -11,12 +11,12 @@ async function req(method, path, body) {
   }
   let res
   try { res = await fetch(BASE + path, opts) }
-  catch { throw new Error('Cannot reach ContextOS API. Check that the backend is running and VITE_API_URL is correct.') }
+  catch { throw new Error('Cannot reach Synapse API. Check that the backend is running and VITE_API_URL is correct.') }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
     if (res.status === 401 && path !== '/auth/login' && path !== '/auth/signup') {
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(TOKEN_KEY)
-      window.dispatchEvent(new Event('contextos:unauthorized'))
+      window.dispatchEvent(new Event('synapse:unauthorized'))
     }
     throw new Error(typeof err.detail === 'string' ? err.detail : 'Request failed (' + res.status + ')')
   }

@@ -5,7 +5,7 @@ from app.core.auth import hash_password
 
 
 def main() -> None:
-    password = getpass("New ContextOS password (12+ characters): ")
+    password = getpass("New Synapse password (12+ characters): ")
     confirmation = getpass("Confirm password: ")
     if password != confirmation:
         raise SystemExit("Passwords do not match.")

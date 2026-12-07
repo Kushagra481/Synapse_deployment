@@ -1,4 +1,4 @@
-"""Plain data types shared by the ContextOS framework API.
+"""Plain data types shared by the Synapse framework API.
 
 These types depend only on the Python standard library so they can be used
 without the FastAPI service, a database server, Neo4j, or any LLM provider.
@@ -40,7 +40,7 @@ class ContextItem:
 
 @dataclass
 class ContextPack:
-    """A token-budgeted Markdown packet produced by :func:`contextos.pack_context`."""
+    """A token-budgeted Markdown packet produced by :func:`synapse.pack_context`."""
 
     text: str
     estimated_tokens: int

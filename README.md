@@ -1,6 +1,6 @@
-# ContextOS
+# Synapse
 
-ContextOS keeps concise, structured project memory outside any one coding agent. It records a project's goal and architecture, active work, decisions, bugs, and session handoffs, then builds a task-specific Markdown packet that can be copied into any coding agent or requested through MCP.
+Synapse keeps concise, structured project memory outside any one coding agent. It records a project's goal and architecture, active work, decisions, bugs, and session handoffs, then builds a task-specific Markdown packet that can be copied into any coding agent or requested through MCP.
 
 ## What works
 
@@ -15,21 +15,21 @@ ContextOS keeps concise, structured project memory outside any one coding agent.
 - A metadata-only Git snapshot at session start and handoff records branch, commit, dirty state, and changed path names without storing a diff.
 - A signed bearer-login gate enabled by default, with project-scoped owner/editor/viewer access and owner-managed membership.
 - A token-budgeted context endpoint: POST /repositories/{repository_id}/context accepts a task and a max_tokens budget and returns Markdown plus an estimated size.
-- Optional TypeSafe Jev scoring to prioritize context items for a task or rerank repository-search candidates. ContextOS assembles the final packet deterministically; Jev only returns structured relevance probabilities. Local ranking remains available when the key is absent or the service is unavailable.
+- Optional TypeSafe Jev scoring to prioritize context items for a task or rerank repository-search candidates. Synapse assembles the final packet deterministically; Jev only returns structured relevance probabilities. Local ranking remains available when the key is absent or the service is unavailable.
 - An MCP stdio server with tools to fetch context, start/finish sessions, record decisions, search code, and create/list provenance-aware memory facts.
 
 The saved records and generated context packet are not full chat logs. The handoff does not include Conversation.raw_content.
 
 ## Use as a Python package
 
-The reusable core (context items, token-budgeted packing, ranking, secret detection) is available as a standard-library-only package, `contextos`. It works without Docker, the database servers, or API keys:
+The reusable core (context items, token-budgeted packing, ranking, secret detection) is available as a standard-library-only package, `synapse`. It works without Docker, the database servers, or API keys:
 
 ~~~bash
 pip install ./backend
 python backend/examples/quickstart.py
 ~~~
 
-The server uses the same packing code. An optional adapter, `app.services.contextos_store.ServerFactStore`, lets package users read and write the server's PostgreSQL memory facts through the same rules and permission checks as the REST API. See [backend/README.md](backend/README.md) for the API, extension points, the adapter, and supported Python versions (3.10–3.14).
+The server uses the same packing code. An optional adapter, `app.services.synapse_store.ServerFactStore`, lets package users read and write the server's PostgreSQL memory facts through the same rules and permission checks as the REST API. See [backend/README.md](backend/README.md) for the API, extension points, the adapter, and supported Python versions (3.10–3.14).
 
 ## Index a local repository
 
@@ -53,18 +53,18 @@ The first backend start creates missing tables. For an existing database, run `d
 
 ## MCP setup
 
-Start the backend first. Configure your coding agent's MCP server with the ContextOS backend folder as its working directory:
+Start the backend first. Configure your coding agent's MCP server with the Synapse backend folder as its working directory:
 
 ~~~json
 {
   "mcpServers": {
-    "contextos": {
+    "synapse": {
       "command": "python",
       "args": ["-m", "app.mcp_server"],
-      "cwd": "/absolute/path/to/contextos/backend",
+      "cwd": "/absolute/path/to/synapse/backend",
       "env": {
-        "CONTEXTOS_API_URL": "http://127.0.0.1:8000",
-        "CONTEXTOS_API_TOKEN": "<short-lived bearer token from /auth/login>"
+        "SYNAPSE_API_URL": "http://127.0.0.1:8000",
+        "SYNAPSE_API_TOKEN": "<short-lived bearer token from /auth/login>"
       }
     }
   }
@@ -75,7 +75,7 @@ The MCP tools let an agent index/search an allowed local repository, fetch a com
 
 ## Jev configuration
 
-TypeSafe Jev uses POST https://api.typesafe.ai/v1/systemone with `TYPESAFE_API_KEY`. ContextOS sends the incoming task and up to 32 candidate memory summaries as a state, asking one Noul relevance question per candidate. For repository code search, Jev receives candidate snippets only when `JEV_ALLOW_SOURCE_UPLOAD=true`; that setting is separate from embeddings and off by default. Repository-file-backed facts are excluded from memory-summary scoring. Jev does not receive raw conversation transcripts. API errors and missing keys fall back to local ranking, so core context packing remains available without TypeSafe.
+TypeSafe Jev uses POST https://api.typesafe.ai/v1/systemone with `TYPESAFE_API_KEY`. Synapse sends the incoming task and up to 32 candidate memory summaries as a state, asking one Noul relevance question per candidate. For repository code search, Jev receives candidate snippets only when `JEV_ALLOW_SOURCE_UPLOAD=true`; that setting is separate from embeddings and off by default. Repository-file-backed facts are excluded from memory-summary scoring. Jev does not receive raw conversation transcripts. API errors and missing keys fall back to local ranking, so core context packing remains available without TypeSafe.
 
 ## API and safety notes
 

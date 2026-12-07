@@ -1,12 +1,13 @@
-"""MCP stdio server exposing ContextOS to coding agents."""
+"""MCP stdio server exposing Synapse to coding agents."""
 from __future__ import annotations
 import os
 import httpx
 from mcp.server.fastmcp import FastMCP
 
-API = os.getenv("CONTEXTOS_API_URL", "http://127.0.0.1:8000").rstrip("/")
-API_TOKEN = os.getenv("CONTEXTOS_API_TOKEN", "")
-mcp = FastMCP("ContextOS")
+# CONTEXTOS_* names are read as fallbacks from before the Synapse rename.
+API = (os.getenv("SYNAPSE_API_URL") or os.getenv("CONTEXTOS_API_URL") or "http://127.0.0.1:8000").rstrip("/")
+API_TOKEN = os.getenv("SYNAPSE_API_TOKEN") or os.getenv("CONTEXTOS_API_TOKEN", "")
+mcp = FastMCP("Synapse")
 
 
 def _request(method: str, path: str, payload: dict | None = None):
@@ -18,13 +19,13 @@ def _request(method: str, path: str, payload: dict | None = None):
 
 @mcp.tool()
 def get_agent_context(repository_id: str, task: str = "", max_tokens: int = 4000) -> dict:
-    """Fetch a compact, task-specific Markdown handoff packet from ContextOS."""
+    """Fetch a compact, task-specific Markdown handoff packet from Synapse."""
     return _request("POST", f"/repositories/{repository_id}/context", {"task": task, "max_tokens": max_tokens})
 
 
 @mcp.tool()
 def index_repository(repository_id: str, full_reindex: bool = False) -> dict:
-    """Index or refresh a registered local repository inside ContextOS's allowed read-only roots."""
+    """Index or refresh a registered local repository inside Synapse's allowed read-only roots."""
     return _request(
         "POST",
         f"/repositories/{repository_id}/ingest?full_reindex={str(full_reindex).lower()}",

@@ -3,7 +3,8 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "contextos"
+# Distribution name; "synapse" alone is already taken on PyPI. Import name is `synapse`.
+name = "synapse-context"
 version = "0.1.0"
 description = "Save project context and build token-budgeted handoff packets for coding agents."
 readme = "README.md"
@@ -29,7 +30,7 @@ test = ["pytest>=8"]
 [tool.setuptools]
 # Only the framework package is distributed. The FastAPI server (`app`),
 # migrations, and scripts keep running from this directory with requirements.txt.
-packages = ["contextos"]
+packages = ["synapse", "contextos"]  # contextos: deprecated import alias
 
 [tool.setuptools.package-data]
-contextos = ["py.typed"]
+synapse = ["py.typed"]

@@ -1,7 +1,7 @@
 """Storage extension point plus in-memory and SQLite implementations.
 
 These stores hold framework-level :class:`ContextItem` records keyed by a
-project name. They are independent of the ContextOS server's PostgreSQL schema;
+project name. They are independent of the Synapse server's PostgreSQL schema;
 there is no adapter between the two yet.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from contextos.types import ContextItem
+from synapse.types import ContextItem
 
 
 @runtime_checkable
@@ -78,7 +78,7 @@ class SQLiteStore:
     store as a context manager) to release the connection.
     """
 
-    def __init__(self, path: str | Path = "contextos.db") -> None:
+    def __init__(self, path: str | Path = "synapse.db") -> None:
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._lock = threading.Lock()
         with self._lock, self._conn:

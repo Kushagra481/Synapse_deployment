@@ -1,4 +1,4 @@
-"""ContextOS FastAPI application."""
+"""Synapse FastAPI application."""
 from __future__ import annotations
 import time
 from contextlib import asynccontextmanager
@@ -51,22 +51,22 @@ async def _record_audit(request: Request, status_code: int, duration_ms: float) 
             db.add(event)
             await db.commit()
     except Exception as exc:
-        logger.warning("contextos.audit_write_failed", error_type=type(exc).__name__)
+        logger.warning("synapse.audit_write_failed", error_type=type(exc).__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     start = time.monotonic()
-    logger.info("contextos.startup", version=settings.APP_VERSION, env=settings.APP_ENV)
+    logger.info("synapse.startup", version=settings.APP_VERSION, env=settings.APP_ENV)
     if not is_test_runtime():
         await init_db()
-        logger.info("contextos.postgres.connected")
+        logger.info("synapse.postgres.connected")
         if settings.GRAPH_SYNC_ENABLED:
             await init_graph()
-            logger.info("contextos.neo4j.connected")
+            logger.info("synapse.neo4j.connected")
         else:
-            logger.info("contextos.neo4j.disabled")
-    logger.info("contextos.startup.complete", elapsed_ms=round((time.monotonic() - start) * 1000, 2))
+            logger.info("synapse.neo4j.disabled")
+    logger.info("synapse.startup.complete", elapsed_ms=round((time.monotonic() - start) * 1000, 2))
     yield
     if not is_test_runtime():
         await close_db()
@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="ContextOS", description="Persistent, compact project context for coding agents. Memory stays in your database; agents request a task-specific handoff packet.", version=settings.APP_VERSION, docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json", lifespan=lifespan)
+    app = FastAPI(title="Synapse", description="Persistent, compact project context for coding agents. Memory stays in your database; agents request a task-specific handoff packet.", version=settings.APP_VERSION, docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=settings.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization"])
     app.include_router(auth.router)
     app.include_router(health.router, tags=["Health"])

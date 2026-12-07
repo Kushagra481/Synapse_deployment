@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Protocol, runtime_checkable
 
-from contextos.types import ContextItem
+from synapse.types import ContextItem
 
 
 @runtime_checkable

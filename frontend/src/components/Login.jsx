@@ -49,7 +49,7 @@ export default function Login({ configured, signupEnabled = false, onLogin }) {
   return <main className="login">
     <section className="card login-card">
       <div className="sidebar-logo" style={{ padding: '0 0 20px', marginBottom: 22 }}>
-        <BrandMark /><div className="brand-text">Context<span>OS</span></div>
+        <BrandMark /><div className="brand-text">Synapse</div>
       </div>
       <h1 className="page-title" style={{ fontSize: 22 }}>{signingUp ? 'Create account' : 'Sign in'}</h1>
       <p className="page-subtitle" style={{ marginBottom: 20 }}>

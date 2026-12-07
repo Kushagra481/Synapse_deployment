@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   package:
-    name: contextos package (Python ${{ matrix.python }})
+    name: synapse package (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -33,7 +33,7 @@ jobs:
       - name: Import does not load optional services
         working-directory: ${{ runner.temp }}
         run: |
-          "$RUNNER_TEMP/venv/bin/python" -I -c "import sys, contextos; heavy = [m for m in ('app','fastapi','sqlalchemy','httpx','neo4j','pydantic') if m in sys.modules]; assert not heavy, heavy; print(contextos.__file__)"
+          "$RUNNER_TEMP/venv/bin/python" -I -c "import sys, synapse; heavy = [m for m in ('app','fastapi','sqlalchemy','httpx','neo4j','pydantic') if m in sys.modules]; assert not heavy, heavy; print(synapse.__file__)"
       - name: Quickstart from installed wheel
         working-directory: ${{ runner.temp }}
         run: |
@@ -51,14 +51,14 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: contextos
-          POSTGRES_PASSWORD: contextos
-          POSTGRES_DB: contextos_test
+          POSTGRES_USER: synapse
+          POSTGRES_PASSWORD: synapse
+          POSTGRES_DB: synapse_test
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U contextos" --health-interval 5s --health-timeout 5s --health-retries 10
+          --health-cmd "pg_isready -U synapse" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      CONTEXTOS_TEST_POSTGRES_URL: postgresql+asyncpg://contextos:contextos@localhost:5432/contextos_test
+      SYNAPSE_TEST_POSTGRES_URL: postgresql+asyncpg://synapse:synapse@localhost:5432/synapse_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

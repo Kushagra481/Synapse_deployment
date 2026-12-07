@@ -4,11 +4,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from contextos.packing import pack_context
-from contextos.safety import contains_secret
-from contextos.scoring import LexicalScorer, RelevanceScorer
-from contextos.storage import ContextStore, InMemoryStore
-from contextos.types import ContextItem, ContextPack
+from synapse.packing import pack_context
+from synapse.safety import contains_secret
+from synapse.scoring import LexicalScorer, RelevanceScorer
+from synapse.storage import ContextStore, InMemoryStore
+from synapse.types import ContextItem, ContextPack
 
 MAX_CONTENT_CHARS = 2800
 
@@ -17,14 +17,14 @@ class SecretContentError(ValueError):
     """Raised when content matches a credential pattern and was not saved."""
 
 
-class ContextOS:
+class Synapse:
     """Save project context and build task-specific handoff packets.
 
     Example::
 
-        from contextos import ContextOS, SQLiteStore
+        from synapse import Synapse, SQLiteStore
 
-        ctx = ContextOS(store=SQLiteStore("context.db"))
+        ctx = Synapse(store=SQLiteStore("context.db"))
         ctx.remember("my-app", "decision", "Use SQLite", "Single-file storage for the CLI.")
         print(ctx.build_context("my-app", task="add storage migration").text)
 
@@ -95,3 +95,7 @@ class ContextOS:
             project_name=project,
             scorer=self.scorer,
         )
+
+
+# Pre-rename name, kept so existing ``ContextOS(...)`` callers keep working.
+ContextOS = Synapse

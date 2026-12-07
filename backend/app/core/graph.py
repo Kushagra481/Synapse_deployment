@@ -1,5 +1,5 @@
 """
-ContextOS — Neo4j Graph Database Layer
+Synapse — Neo4j Graph Database Layer
 
 Provides:
 - Async-compatible Neo4j driver initialization
@@ -36,7 +36,7 @@ async def init_graph() -> None:
     try:
         await _driver.verify_connectivity()
     except ServiceUnavailable as e:
-        logger.error("contextos.neo4j.unavailable", error=str(e))
+        logger.error("synapse.neo4j.unavailable", error=str(e))
         raise
 
     # Get server version info
@@ -45,7 +45,7 @@ async def init_graph() -> None:
         record = await result.single()
         if record:
             logger.info(
-                "contextos.neo4j.version",
+                "synapse.neo4j.version",
                 component=record["name"],
                 version=record["versions"][0] if record["versions"] else "unknown",
             )
@@ -60,7 +60,7 @@ async def close_graph() -> None:
     if _driver:
         await _driver.close()
         _driver = None
-        logger.info("contextos.neo4j.closed")
+        logger.info("synapse.neo4j.closed")
 
 
 def get_driver() -> AsyncDriver:
@@ -105,9 +105,9 @@ async def _init_graph_schema() -> None:
                 await session.run(constraint)
             except Exception as e:
                 # Constraint already exists or minor error — log and continue
-                logger.debug("contextos.neo4j.constraint_skip", error=str(e))
+                logger.debug("synapse.neo4j.constraint_skip", error=str(e))
 
-    logger.info("contextos.neo4j.schema_initialized", constraint_count=len(constraints))
+    logger.info("synapse.neo4j.schema_initialized", constraint_count=len(constraints))
 
 
 # ─── Session Helper ───────────────────────────────────────────────────────────

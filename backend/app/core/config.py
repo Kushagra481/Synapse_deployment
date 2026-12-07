@@ -1,5 +1,5 @@
 """
-ContextOS — Application Settings
+Synapse — Application Settings
 
 Uses Pydantic BaseSettings for environment variable loading.
 All configuration comes from the .env file or environment variables.
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     # ── Application ───────────────────────────────────────────────────────────
-    APP_NAME: str = "ContextOS"
+    APP_NAME: str = "Synapse"
     APP_VERSION: str = "0.1.0"
     APP_ENV: str = "development"
     APP_DEBUG: bool = False

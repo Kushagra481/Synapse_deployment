@@ -35,7 +35,7 @@ async def init_db() -> None:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         # Bootstrap the first-run schema. Use Alembic revisions for future changes.
         await conn.run_sync(Base.metadata.create_all)
-    logger.info("contextos.postgres.schema_ready")
+    logger.info("synapse.postgres.schema_ready")
 
 
 async def close_db() -> None:

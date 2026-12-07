@@ -1,4 +1,4 @@
-"""SQLAlchemy declarative base and common mixins for all ContextOS models."""
+"""SQLAlchemy declarative base and common mixins for all Synapse models."""
 
 from __future__ import annotations
 

@@ -1,9 +1,9 @@
 """Tests for the optional server-database ContextStore adapter.
 
 Unit tests run against SQLite (aiosqlite), the existing test convention.
-The same scenarios run against PostgreSQL when CONTEXTOS_TEST_POSTGRES_URL is
+The same scenarios run against PostgreSQL when SYNAPSE_TEST_POSTGRES_URL is
 set to a disposable database, e.g.
-postgresql+asyncpg://postgres:postgres@localhost:5432/contextos_test
+postgresql+asyncpg://postgres:postgres@localhost:5432/synapse_test
 """
 from __future__ import annotations
 
@@ -17,14 +17,14 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.models import Base, ProjectMembership, ProjectMemoryFact, Repository
-from app.services.contextos_store import (
+from app.services.synapse_store import (
     RepositoryNotFound,
     RepositoryPermissionError,
     ServerFactStore,
 )
-from contextos import ContextItem, ContextOS, ContextStore, InMemoryStore
+from synapse import ContextItem, Synapse, ContextStore, InMemoryStore
 
-POSTGRES_URL = os.getenv("CONTEXTOS_TEST_POSTGRES_URL", "")
+POSTGRES_URL = os.getenv("SYNAPSE_TEST_POSTGRES_URL") or os.getenv("CONTEXTOS_TEST_POSTGRES_URL", "")
 
 BACKENDS = [
     pytest.param("sqlite", id="sqlite"),
@@ -33,7 +33,7 @@ BACKENDS = [
         id="postgres",
         marks=[
             pytest.mark.postgres,
-            pytest.mark.skipif(not POSTGRES_URL, reason="CONTEXTOS_TEST_POSTGRES_URL is not set"),
+            pytest.mark.skipif(not POSTGRES_URL, reason="SYNAPSE_TEST_POSTGRES_URL is not set"),
         ],
     ),
 ]
@@ -124,7 +124,7 @@ def test_parity_with_in_memory_store(factory):
 def test_facade_builds_context_from_server_facts(factory):
     sessions, make_repo = factory
     repo = make_repo("alice")
-    ctx = ContextOS(store=ServerFactStore(sessions, "alice"))
+    ctx = Synapse(store=ServerFactStore(sessions, "alice"))
     saved = ctx.remember(repo, "decision", "Retry webhooks", "Use exponential backoff.", source={"verified": True, "confidence": 0.9})
     assert saved.source["verified"] is True and saved.base_score == 0.65
     pack = ctx.build_context(repo, task="webhook retry")

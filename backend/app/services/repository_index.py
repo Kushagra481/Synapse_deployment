@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tree_sitter import Language, Parser
 
 from app.core.config import settings
-from contextos.safety import SECRET_CONTENT_PATTERNS, contains_secret  # noqa: F401 - SECRET_CONTENT_PATTERNS is re-exported
+from synapse.safety import SECRET_CONTENT_PATTERNS, contains_secret  # noqa: F401 - SECRET_CONTENT_PATTERNS is re-exported
 from app.models.code_index import CodeImport, CodeSymbol, IndexedFile, RepositoryIndexState
 from app.models.memory_fact import ProjectMemoryFact
 from app.models.repository import IngestionStatus, Repository
@@ -106,6 +106,7 @@ class FileSnapshot:
 
 
 def _stable_id(value: str) -> str:
+    # The "contextos:" namespace predates the Synapse rename; changing it would change every stored ID.
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "contextos:" + value))
 
 

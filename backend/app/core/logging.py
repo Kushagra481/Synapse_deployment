@@ -1,5 +1,5 @@
 """
-ContextOS — Structured Logging Configuration
+Synapse — Structured Logging Configuration
 
 Uses structlog for JSON-formatted, context-rich logging throughout
 the application. Integrates with Python's standard logging.

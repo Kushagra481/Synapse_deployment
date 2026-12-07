@@ -14,7 +14,7 @@ async def test_authenticated_repository_requests_create_minimal_audit_events(
     monkeypatch.setattr("app.main.get_session_factory", lambda: TestingSessionLocal)
 
     created = await client.post(
-        "/repositories", json={"name": "audit-demo", "local_path": "/tmp/contextos-audit"}
+        "/repositories", json={"name": "audit-demo", "local_path": "/tmp/synapse-audit"}
     )
     assert created.status_code == 201, created.text
     repo_id = created.json()["id"]

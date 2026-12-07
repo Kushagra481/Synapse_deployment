@@ -6,7 +6,7 @@ services:
   # ──────────────────────────────────────────────
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: contextos_postgres
+    container_name: synapse_postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-contextos}
@@ -23,14 +23,14 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - contextos_net
+      - synapse_net
 
   # ──────────────────────────────────────────────
   # Neo4j 5
   # ──────────────────────────────────────────────
   neo4j:
     image: neo4j:5.20-community
-    container_name: contextos_neo4j
+    container_name: synapse_neo4j
     restart: unless-stopped
     environment:
       NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-contextos_neo4j}
@@ -54,7 +54,7 @@ services:
       retries: 10
       start_period: 30s
     networks:
-      - contextos_net
+      - synapse_net
 
   # ──────────────────────────────────────────────
   # FastAPI Backend
@@ -63,7 +63,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: contextos_backend
+    container_name: synapse_backend
     restart: unless-stopped
     env_file:
       - .env
@@ -92,7 +92,7 @@ services:
       retries: 5
       start_period: 20s
     networks:
-      - contextos_net
+      - synapse_net
 
   # ──────────────────────────────────────────────
   # React / Vite Frontend
@@ -101,7 +101,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: contextos_frontend
+    container_name: synapse_frontend
     restart: unless-stopped
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
@@ -113,7 +113,7 @@ services:
     depends_on:
       - backend
     networks:
-      - contextos_net
+      - synapse_net
 
 volumes:
   postgres_data:
@@ -123,5 +123,5 @@ volumes:
   repo_cache:
 
 networks:
-  contextos_net:
+  synapse_net:
     driver: bridge
