@@ -8,7 +8,7 @@ import os
 import re
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
@@ -21,7 +21,8 @@ from tree_sitter import Language, Parser
 
 from app.core.config import settings
 from synapse.safety import SECRET_CONTENT_PATTERNS, contains_secret  # noqa: F401 - SECRET_CONTENT_PATTERNS is re-exported
-from app.models.code_index import CodeImport, CodeSymbol, IndexedFile, RepositoryIndexState
+from app.models.code_index import CodeImport, CodeRelation, CodeSymbol, IndexedFile, RepositoryIndexState
+from app.services.code_relations import extract_relations, resolve_relations
 from app.models.memory_fact import ProjectMemoryFact
 from app.models.repository import IngestionStatus, Repository
 from app.services.embeddings import embed_code_items, embedding_text
@@ -104,11 +105,19 @@ class FileSnapshot:
     parser: str
     symbols: list[dict[str, Any]]
     imports: list[dict[str, Any]]
+    relations: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _stable_id(value: str) -> str:
     # The "contextos:" namespace predates the Synapse rename; changing it would change every stored ID.
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "contextos:" + value))
+
+
+def _symbol_id(repository_id: str, relative_path: str, symbol: dict[str, Any]) -> str:
+    return _stable_id(
+        f"symbol:{repository_id}:{relative_path}:"
+        f"{symbol['qualified_name']}:{symbol['start_line']}:{symbol['kind']}"
+    )
 
 
 def _allowed_roots() -> list[Path]:
@@ -389,9 +398,11 @@ def _parse_file(relative_path: str, raw: bytes, commit_sha: str | None) -> FileS
     parser_name = "tree_sitter" if language else "fallback"
     symbols: list[dict[str, Any]] = []
     imports: list[dict[str, Any]] = []
+    relations: list[dict[str, Any]] = []
     if language:
         tree, symbols, has_error = _tree_sitter_parse(text, language)
         imports = _tree_sitter_imports(tree, raw, language)
+        relations = extract_relations(tree, language, symbols)
         if has_error:
             parser_name = "tree_sitter_partial"
     if not symbols:
@@ -407,6 +418,7 @@ def _parse_file(relative_path: str, raw: bytes, commit_sha: str | None) -> FileS
         parser=parser_name,
         symbols=symbols,
         imports=imports,
+        relations=relations,
     )
 
 
@@ -630,10 +642,7 @@ async def index_repository(
             for symbol in snapshot.symbols:
                 db.add(
                     CodeSymbol(
-                        id=_stable_id(
-                            f"symbol:{repository_id}:{snapshot.relative_path}:"
-                            f"{symbol['qualified_name']}:{symbol['start_line']}:{symbol['kind']}"
-                        ),
+                        id=_symbol_id(repository_id, snapshot.relative_path, symbol),
                         repository_id=repository_id,
                         file_id=file_row.id,
                         **symbol,
@@ -652,6 +661,27 @@ async def index_repository(
                         **import_row,
                     )
                 )
+
+        # Calls and inheritance are recomputed from every parsed file on each run.
+        await report("relations", 0, 0, None)
+        await db.execute(delete(CodeRelation).where(CodeRelation.repository_id == repository_id))
+        relation_rows = resolve_relations(
+            snapshots,
+            lambda path, symbol: _symbol_id(repository_id, path, symbol),
+            max(settings.MAX_RELATIONS_PER_INDEX, 0),
+        )
+        for row in relation_rows:
+            db.add(
+                CodeRelation(
+                    id=_stable_id(
+                        f"relation:{repository_id}:{row['source_symbol_id']}:{row['relation']}:"
+                        f"{row['target_name']}:{row['start_line']}"
+                    ),
+                    repository_id=repository_id,
+                    **row,
+                )
+            )
+        relation_count = len(relation_rows)
 
         state = await db.get(RepositoryIndexState, repository_id)
         now = datetime.now(timezone.utc)
@@ -772,6 +802,7 @@ async def index_repository(
             "embedding_model": embedding_config,
             "embedding_count": stored_embedding_count,
             "import_count": import_count,
+            "relation_count": relation_count,
             "graph_sync_status": graph_sync_status,
             "indexed_at": now.isoformat(),
         }

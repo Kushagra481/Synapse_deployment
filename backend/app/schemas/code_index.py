@@ -12,6 +12,7 @@ class IngestionResponse(BaseModel):
     file_count: int
     symbol_count: int
     import_count: int
+    relation_count: int = 0
     skipped_count: int
     added_count: int
     changed_count: int

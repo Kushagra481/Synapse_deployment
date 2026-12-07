@@ -14,12 +14,13 @@ from app.services.repository_index import (
     search_code,
 )
 from app.services.graph_index import delete_repository_graph
-from app.models.code_index import CodeImport, CodeSymbol, IndexedFile, RepositoryIndexState
+from app.models.code_index import CodeImport, CodeRelation, CodeSymbol, IndexedFile, RepositoryIndexState
 from app.models.evaluation import RetrievalEvalCase, RetrievalEvalRun
 from app.models.membership import ProjectMembership
 from app.api.dependencies import require_repository_editor, require_repository_owner
 from app.models.repository_remote import RepositoryRemote
 from app.services import index_jobs, remote_clone
+from app.services.architecture import build_architecture_summary, symbol_relations
 from app.models.index_job import IndexJob
 import asyncio
 import uuid
@@ -172,6 +173,7 @@ async def delete_repository(repo_id: str, db: AsyncSession = Depends(get_db)):
             status_code=503,
             detail="Repository graph could not be verified for deletion; relational records were kept.",
         )
+    await db.execute(delete(CodeRelation).where(CodeRelation.repository_id == repo_id))
     await db.execute(delete(CodeImport).where(CodeImport.repository_id == repo_id))
     await db.execute(delete(CodeSymbol).where(CodeSymbol.repository_id == repo_id))
     await db.execute(delete(IndexedFile).where(IndexedFile.repository_id == repo_id))
@@ -327,3 +329,46 @@ async def search_repository_code(
     return await search_code(
         db, repo_id, q, limit=limit, path_filter=path, ranking_profile=profile
     )
+
+@router.get("/{repo_id}/architecture")
+async def repository_architecture(repo_id: str, db: AsyncSession = Depends(get_db)):
+    """Source-cited architecture summary derived statically from the code index."""
+    repository = await db.get(Repository, repo_id)
+    if not repository:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    return await build_architecture_summary(db, repo_id, repository.name)
+
+
+@router.get("/{repo_id}/code/relations")
+async def code_relations(
+    repo_id: str,
+    symbol_id: str | None = Query(None, max_length=36),
+    path: str | None = Query(None, max_length=1024, description="File path, used with name"),
+    name: str | None = Query(None, max_length=1024, description="Qualified symbol name, e.g. Service.run"),
+    direction: Literal["in", "out", "both"] = Query("both"),
+    limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+):
+    """Callers, callees and base types of one symbol (static, best-effort)."""
+    if not await db.get(Repository, repo_id):
+        raise HTTPException(status_code=404, detail="Repository not found")
+    if not symbol_id:
+        if not name:
+            raise HTTPException(status_code=422, detail="Provide symbol_id, or name (optionally with path).")
+        statement = select(CodeSymbol).where(
+            CodeSymbol.repository_id == repo_id, CodeSymbol.qualified_name == name
+        )
+        if path:
+            statement = statement.join(IndexedFile, IndexedFile.id == CodeSymbol.file_id).where(
+                IndexedFile.relative_path == path
+            )
+        matches = (await db.scalars(statement.limit(2))).all()
+        if not matches:
+            raise HTTPException(status_code=404, detail="Symbol not found in the index")
+        if len(matches) > 1:
+            raise HTTPException(status_code=409, detail="Several symbols share that name; add path to disambiguate.")
+        symbol_id = matches[0].id
+    result = await symbol_relations(db, repo_id, symbol_id, direction=direction, limit=limit)
+    if not result:
+        raise HTTPException(status_code=404, detail="Symbol not found in the index")
+    return result

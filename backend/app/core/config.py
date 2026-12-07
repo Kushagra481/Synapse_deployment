@@ -106,6 +106,7 @@ class Settings(BaseSettings):
     REMOTE_CLONE_TIMEOUT_SECONDS: int = 300
     # Background indexing jobs that may run at once in one API process.
     INDEX_MAX_CONCURRENT_JOBS: int = 1
+    MAX_RELATIONS_PER_INDEX: int = 100000
 
     # ── Logging ───────────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"

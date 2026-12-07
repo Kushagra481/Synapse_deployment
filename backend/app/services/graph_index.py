@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import is_test_runtime, settings
 from app.core.graph import GraphSession
-from app.models.code_index import CodeImport, CodeSymbol, IndexedFile
+from app.models.code_index import CodeImport, CodeRelation, CodeSymbol, IndexedFile
 
 
 def _graph_id(kind: str, repository_id: str, path: str, name: str = "") -> str:
@@ -36,6 +36,14 @@ async def sync_repository_graph(
     ).all()
     imports = (
         await db.scalars(select(CodeImport).where(CodeImport.repository_id == repository_id))
+    ).all()
+    relations = (
+        await db.scalars(
+            select(CodeRelation).where(
+                CodeRelation.repository_id == repository_id,
+                CodeRelation.target_symbol_id.is_not(None),
+            )
+        )
     ).all()
     files_by_id = {file.id: file for file in files}
 
@@ -138,6 +146,23 @@ async def sync_repository_graph(
                 {"rows": unresolved_imports[start : start + 500]},
             )
         )
+    edge_types = {"calls": "CALLS", "inherits": "INHERITS", "implements": "IMPLEMENTS"}
+    for relation, edge in edge_types.items():
+        rows = [
+            {"source": r.source_symbol_id, "target": r.target_symbol_id, "line": r.start_line}
+            for r in relations
+            if r.relation == relation
+        ]
+        for start in range(0, len(rows), 500):
+            # The relationship type cannot be a Cypher parameter; it comes from the fixed map above.
+            statements.append(
+                (
+                    "UNWIND $rows AS row "
+                    "MATCH (s:Symbol {id: row.source}) MATCH (t:Symbol {id: row.target}) "
+                    f"MERGE (s)-[e:{edge}]->(t) SET e.line = row.line",
+                    {"rows": rows[start : start + 500]},
+                )
+            )
     try:
         await graph.run_transaction(statements)
         return "synced"

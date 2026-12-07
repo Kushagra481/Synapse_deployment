@@ -46,6 +46,40 @@ def search_repository_code(repository_id: str, query: str, limit: int = 20, prof
 
 
 @mcp.tool()
+def get_architecture_summary(repository_id: str) -> dict:
+    """Source-cited architecture overview (layout, entry points, core modules, hot functions, type hierarchies)."""
+    return _request("GET", f"/repositories/{repository_id}/architecture")
+
+
+@mcp.tool()
+def get_symbol_relations(repository_id: str, name: str, path: str | None = None, direction: str = "both") -> dict:
+    """Static callers, callees and base types of a symbol (qualified name, optionally with its file path)."""
+    from urllib.parse import urlencode
+
+    if direction not in {"in", "out", "both"}:
+        raise ValueError("direction must be in, out, or both")
+    params = {"name": name, "direction": direction}
+    if path:
+        params["path"] = path
+    return _request("GET", f"/repositories/{repository_id}/code/relations?{urlencode(params)}")
+
+
+@mcp.tool()
+def start_indexing_job(repository_id: str, full_reindex: bool = False, pull_remote: bool = False) -> dict:
+    """Start background indexing (optionally pulling a cloned repository first); returns a job to poll."""
+    return _request(
+        "POST",
+        f"/repositories/{repository_id}/index-jobs?full_reindex={str(full_reindex).lower()}&pull={str(pull_remote).lower()}",
+    )
+
+
+@mcp.tool()
+def get_indexing_job(repository_id: str, job_id: str) -> dict:
+    """Read the status and progress of a background indexing job."""
+    return _request("GET", f"/repositories/{repository_id}/index-jobs/{job_id}")
+
+
+@mcp.tool()
 def start_agent_session(repository_id: str, objective: str, provider: str = "coding-agent", model: str = "unknown", developer_name: str | None = None) -> dict:
     """Record the start of a coding-agent work session."""
     return _request("POST", f"/repositories/{repository_id}/sessions", {"llm_provider": provider, "llm_model": model, "developer_name": developer_name, "objective": objective, "status": "active"})

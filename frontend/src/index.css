@@ -300,6 +300,11 @@ button.stat-card:hover { border-color: var(--accent-line); }
 /* ── Forms ──────────────────────────────────────────────────────────────── */
 .form-group { margin-bottom: 16px; }
 .form-label { display: block; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px; }
+.relations-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 10px; padding: 12px; background: var(--bg-inset); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+.relations-title { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+.relations-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 5px; font-size: 13px; line-height: 1.45; }
+.relations-list .monospace { font-size: 12px; overflow-wrap: anywhere; }
+.architecture { display: grid; gap: 16px; }
 .job-progress { margin: 4px 0 12px; }
 .job-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
 .progress-track { height: 6px; border-radius: 999px; background: var(--bg-inset); border: 1px solid var(--border-strong); overflow: hidden; }

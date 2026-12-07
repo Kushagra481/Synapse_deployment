@@ -53,6 +53,8 @@ export const api = {
     fetch: id => req('POST', '/repositories/' + id + '/fetch'),
     startIndexJob: (id, { fullReindex = false, pull = false } = {}) => req('POST', '/repositories/' + id + '/index-jobs?full_reindex=' + fullReindex + '&pull=' + pull),
     indexJobs: (id, limit = 5) => req('GET', '/repositories/' + id + '/index-jobs?limit=' + limit),
+    architecture: id => req('GET', '/repositories/' + id + '/architecture'),
+    relations: (id, { name, path, direction = 'both' }) => req('GET', '/repositories/' + id + '/code/relations?' + new URLSearchParams(path ? { name, path, direction } : { name, direction }).toString()),
     indexJob: (id, jobId) => req('GET', '/repositories/' + id + '/index-jobs/' + jobId),
     ingest: (id, fullReindex = false) => req('POST', '/repositories/' + id + '/ingest?full_reindex=' + fullReindex),
     search: (id, query, limit = 20, profile = 'hybrid') => req('GET', '/repositories/' + id + '/code/search?q=' + encodeURIComponent(query) + '&limit=' + limit + '&profile=' + encodeURIComponent(profile)),

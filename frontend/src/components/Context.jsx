@@ -190,9 +190,12 @@ export default function Context({ repo, addToast, canEdit = false }) {
               <span className="badge badge-accepted">{item.relevance_score.toFixed(2)}</span>
             </div>
             <pre className="code-block" style={{ maxHeight: 300 }} tabIndex={0}>{item.source_text}</pre>
+            {item.kind !== 'chunk' && <SymbolRelations repoId={repo.id} name={item.qualified_name} path={item.file_path} />}
           </article>)}
       </div>}
     </section>
+
+    <ArchitecturePanel repo={repo} index={index} addToast={addToast} />
 
     <section className="card" style={{ padding: 22, marginBottom: 18 }} aria-labelledby="handoff-heading">
       <h2 id="handoff-heading" style={{ fontSize: 16, marginBottom: 12 }}>Build a handoff</h2>
@@ -252,4 +255,74 @@ function JobProgress({ job }) {
     </div>
     {job.current_path && <p className="text-muted truncate monospace" style={{ marginTop: 6, fontSize: 12 }} title={job.current_path}>{job.current_path}</p>}
   </div>
+}
+
+
+function SymbolRelations({ repoId, name, path }) {
+  const [open, setOpen] = useState(false)
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  const toggle = async () => {
+    const next = !open
+    setOpen(next)
+    if (next && !data) {
+      try { setData(await api.repos.relations(repoId, { name, path })) } catch (e) { setError(e.message) }
+    }
+  }
+  const calls = data?.outgoing.filter(r => r.relation === 'calls') || []
+  const bases = data?.outgoing.filter(r => r.relation !== 'calls') || []
+  return <div style={{ marginTop: 10 }}>
+    <button type="button" className="btn-link" aria-expanded={open} onClick={toggle}>{open ? 'Hide relations' : 'Callers & callees'}</button>
+    {open && <div className="relations-grid">
+      {error ? <p className="text-muted">{error}</p> : !data ? <p className="text-muted">Loading…</p> : <>
+        <RelationList title={`Called by (${data.incoming.length})`} rows={data.incoming.map(r => ({ label: r.source_name || r.source_path, cite: r.cite }))} />
+        <RelationList title={`Calls (${calls.length})`} rows={calls.map(r => ({ label: r.target_name, cite: r.target_path || r.cite }))} />
+        {bases.length > 0 && <RelationList title="Extends / implements" rows={bases.map(r => ({ label: r.target_name + (r.target_symbol_id ? '' : ' (external)'), cite: r.target_path || r.cite }))} />}
+      </>}
+    </div>}
+  </div>
+}
+
+function RelationList({ title, rows }) {
+  return <div>
+    <h3 className="relations-title">{title}</h3>
+    {rows.length === 0 ? <p className="text-muted">None found</p> : <ul className="relations-list">
+      {rows.slice(0, 20).map((row, i) => <li key={i}><span>{row.label}</span> <span className="text-muted monospace">{row.cite}</span></li>)}
+    </ul>}
+  </div>
+}
+
+function ArchitecturePanel({ repo, index, addToast }) {
+  const [summary, setSummary] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const load = async () => {
+    setLoading(true)
+    try { setSummary(await api.repos.architecture(repo.id)) } catch (e) { addToast(e.message, 'error') } finally { setLoading(false) }
+  }
+  useEffect(() => { setSummary(null) }, [repo.id, index?.indexed_at])
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(summary.markdown); addToast('Architecture summary copied') } catch { addToast('Clipboard permission was denied', 'error') }
+  }
+  return <section className="card" style={{ padding: 22, marginBottom: 18 }} aria-labelledby="architecture-heading">
+    <div className="page-header" style={{ marginBottom: 12 }}>
+      <div>
+        <h2 id="architecture-heading" style={{ fontSize: 16 }}>Architecture</h2>
+        <p className="page-subtitle">Generated from the code index: layout, entry points, core modules, call hot spots and type hierarchies, each with source citations.</p>
+      </div>
+      <div className="page-header-actions">
+        <button className="btn btn-ghost" onClick={load} disabled={loading || !index?.file_count}>{loading ? 'Building…' : summary ? 'Rebuild' : 'Build summary'}</button>
+        {summary?.indexed && <button className="btn btn-ghost" onClick={copy}>Copy Markdown</button>}
+      </div>
+    </div>
+    {!index?.file_count && <p className="text-muted">Index the repository first.</p>}
+    {summary?.indexed && <div className="architecture">
+      {summary.sections.map(section => <div key={section.id} className="architecture-section">
+        <h3 className="relations-title">{section.title}</h3>
+        <ul className="relations-list">
+          {section.items.map((item, i) => <li key={i}><span>{item.text.replace(/`/g, '')}</span>{item.cites?.length > 0 && <span className="text-muted monospace"> {item.cites.slice(0, 3).join(', ')}</span>}</li>)}
+        </ul>
+      </div>)}
+      <p className="text-muted" style={{ marginTop: 8 }}>Static analysis of the indexed snapshot; runtime wiring and dynamic dispatch are not visible. Check important claims against the cited source.</p>
+    </div>}
+  </section>
 }

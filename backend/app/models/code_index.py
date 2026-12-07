@@ -92,3 +92,23 @@ class RepositoryIndexState(Base, TimestampMixin):
     embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     embedding_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     graph_sync_status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+
+
+class CodeRelation(Base, UUIDMixin, TimestampMixin):
+    """A static call or inheritance edge between indexed symbols."""
+
+    __tablename__ = "code_relations"
+    __table_args__ = (
+        Index("ix_code_relations_repository_relation", "repository_id", "relation"),
+    )
+
+    repository_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("repositories.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    relation: Mapped[str] = mapped_column(String(16), nullable=False)  # calls | inherits | implements
+    source_symbol_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    source_file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    target_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    target_symbol_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    target_file_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    start_line: Mapped[int] = mapped_column(Integer, nullable=False)
