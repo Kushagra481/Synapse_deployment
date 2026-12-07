@@ -8,6 +8,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.services.local_accounts import auth_ready, resolve_principal
+from app.services.index_jobs import fail_interrupted_jobs
 from app.core.config import is_test_runtime, settings
 from app.core.database import init_db, close_db
 from app.core.database import get_session_factory
@@ -61,6 +62,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not is_test_runtime():
         await init_db()
         logger.info("synapse.postgres.connected")
+        try:
+            interrupted = await fail_interrupted_jobs()
+            if interrupted:
+                logger.info("synapse.index_jobs.interrupted", count=interrupted)
+        except Exception as exc:  # cleanup must never block startup
+            logger.warning("synapse.index_jobs.cleanup_failed", error_type=type(exc).__name__)
         if settings.GRAPH_SYNC_ENABLED:
             await init_graph()
             logger.info("synapse.neo4j.connected")

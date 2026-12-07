@@ -1,6 +1,7 @@
 """Read-only, incremental repository indexing and lexical code retrieval."""
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import hashlib
 import os
@@ -10,7 +11,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable, Optional
 
 from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
@@ -455,10 +456,46 @@ def _working_tree_files(root: Path, git_repo: Repo) -> tuple[list[Path], int]:
     return kept, skipped
 
 
+ProgressCallback = Callable[[str, int, int, Optional[str]], Awaitable[None]]
+
+
+async def _no_progress(phase: str, done: int, total: int, current: Optional[str] = None) -> None:
+    return None
+
+
+def _read_and_parse(path: Path, root: Path, commit_sha: str | None) -> tuple[str, Any]:
+    """Read and parse one candidate file off the event loop.
+
+    Returns ("skip", None), ("ok", FileSnapshot), or ("size", byte_size).
+    """
+    size = path.stat().st_size
+    if size > settings.MAX_FILE_SIZE_BYTES:
+        return "skip", None
+    raw = path.read_bytes()
+    if b"\x00" in raw:
+        return "skip", len(raw)
+    try:
+        snapshot = _parse_file(path.relative_to(root).as_posix(), raw, commit_sha)
+    except (UnicodeDecodeError, ValueError):
+        return "skip", len(raw)
+    if _is_secret_content(snapshot.content):
+        return "skip", len(raw)
+    return "ok", snapshot
+
+
 async def index_repository(
-    db: AsyncSession, repository: Repository, force: bool = False
+    db: AsyncSession,
+    repository: Repository,
+    force: bool = False,
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
-    """Index a safe snapshot of a local Git working tree without modifying it."""
+    """Index a safe snapshot of a local Git working tree without modifying it.
+
+    ``progress`` (optional) is awaited with (phase, done, total, current_path)
+    as indexing advances; file reads and parsing run in a worker thread so the
+    server keeps serving requests during long runs.
+    """
+    report = progress or _no_progress
     repository_id = repository.id
     repository_name = repository.name
     root, git_repo = validate_repository_path(repository.local_path)
@@ -478,37 +515,31 @@ async def index_repository(
     repository.ingestion_error = None
     await db.commit()
     try:
-        paths, skipped_count = _working_tree_files(root, git_repo)
+        await report("scanning", 0, 0, None)
+        paths, skipped_count = await asyncio.to_thread(_working_tree_files, root, git_repo)
         snapshots: list[FileSnapshot] = []
         total_bytes = 0
-        for path in paths:
+        total_paths = len(paths)
+        await report("parsing", 0, total_paths, None)
+        for position, path in enumerate(paths, start=1):
             try:
-                size = path.stat().st_size
-                if size > settings.MAX_FILE_SIZE_BYTES:
-                    skipped_count += 1
-                    continue
-                total_bytes += size
-                if total_bytes > settings.MAX_INDEXED_TOTAL_BYTES:
-                    raise RepositoryIndexError(
-                        "Repository exceeds the configured total byte limit for one indexing run."
-                    )
-                raw = path.read_bytes()
-                if b"\x00" in raw:
-                    skipped_count += 1
-                    continue
-                snapshot = _parse_file(path.relative_to(root).as_posix(), raw, commit_sha)
-                if _is_secret_content(snapshot.content):
-                    skipped_count += 1
-                    continue
-                snapshots.append(snapshot)
-            except RepositoryIndexError:
-                raise
+                outcome, value = await asyncio.to_thread(_read_and_parse, path, root, commit_sha)
             except OSError as exc:
                 raise RepositoryIndexError(
                     "Could not read a candidate file; the refresh was cancelled to preserve the existing index."
                 ) from exc
-            except (UnicodeDecodeError, ValueError):
+            if outcome == "skip":
                 skipped_count += 1
+                if value:
+                    total_bytes += value
+            else:
+                total_bytes += value.byte_size
+                snapshots.append(value)
+            if total_bytes > settings.MAX_INDEXED_TOTAL_BYTES:
+                raise RepositoryIndexError(
+                    "Repository exceeds the configured total byte limit for one indexing run."
+                )
+            await report("parsing", position, total_paths, path.relative_to(root).as_posix())
 
         available_paths = {snapshot.relative_path for snapshot in snapshots}
         for snapshot in snapshots:
@@ -542,6 +573,7 @@ async def index_repository(
 
         embedding_limit = max(settings.MAX_EMBEDDINGS_PER_INDEX, 0)
         embedded_items = pending_symbols[:embedding_limit]
+        await report("embedding", 0, len(embedded_items), None)
         embedding_batch = await embed_code_items(
             [embedding_text(file.relative_path, symbol) for file, symbol in embedded_items]
         )
@@ -562,7 +594,8 @@ async def index_repository(
             await db.execute(delete(CodeSymbol).where(CodeSymbol.file_id == row.id))
             await db.delete(row)
 
-        for snapshot in snapshots:
+        for written, snapshot in enumerate(snapshots, start=1):
+            await report("writing", written, len(snapshots), snapshot.relative_path)
             prior = existing.get(snapshot.relative_path)
             if prior and prior.content_sha256 == snapshot.content_sha256 and not force:
                 prior.indexed_commit_sha = commit_sha
@@ -716,6 +749,7 @@ async def index_repository(
         repository.last_ingested_at = now.isoformat()
         repository.ingestion_error = None
         await db.commit()
+        await report("graph", 0, 0, None)
         graph_sync_status = await sync_repository_graph(
             db, repository_id, repository_name, commit_sha
         )

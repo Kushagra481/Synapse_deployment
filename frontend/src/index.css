@@ -300,6 +300,13 @@ button.stat-card:hover { border-color: var(--accent-line); }
 /* ── Forms ──────────────────────────────────────────────────────────────── */
 .form-group { margin-bottom: 16px; }
 .form-label { display: block; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px; }
+.job-progress { margin: 4px 0 12px; }
+.job-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+.progress-track { height: 6px; border-radius: 999px; background: var(--bg-inset); border: 1px solid var(--border-strong); overflow: hidden; }
+.progress-fill { height: 100%; background: var(--accent); transition: width .3s var(--ease); }
+.progress-fill.indeterminate { width: 35%; animation: progress-slide 1.2s ease-in-out infinite; }
+@keyframes progress-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .progress-fill { transition: none; } .progress-fill.indeterminate { animation: none; width: 100%; opacity: .5; } }
 .segmented { display: inline-flex; padding: 3px; gap: 3px; background: var(--bg-inset); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
 .segmented-option { background: none; border: 0; border-radius: calc(var(--radius-sm) - 2px); padding: 6px 14px; font: inherit; font-size: 13px; font-weight: 500; color: var(--text-secondary); cursor: pointer; min-height: 32px; }
 .segmented-option:hover { color: var(--text-primary); }

@@ -18,7 +18,7 @@ async function req(method, path, body) {
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(TOKEN_KEY)
       window.dispatchEvent(new Event('synapse:unauthorized'))
     }
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'Request failed (' + res.status + ')')
+    throw new Error(typeof err.detail === 'string' ? err.detail : typeof err.detail?.message === 'string' ? err.detail.message : 'Request failed (' + res.status + ')')
   }
   if (res.status === 204) return null
   return res.json()
@@ -51,6 +51,9 @@ export const api = {
     delete: id => req('DELETE', '/repositories/' + id),
     index: id => req('GET', '/repositories/' + id + '/index'),
     fetch: id => req('POST', '/repositories/' + id + '/fetch'),
+    startIndexJob: (id, { fullReindex = false, pull = false } = {}) => req('POST', '/repositories/' + id + '/index-jobs?full_reindex=' + fullReindex + '&pull=' + pull),
+    indexJobs: (id, limit = 5) => req('GET', '/repositories/' + id + '/index-jobs?limit=' + limit),
+    indexJob: (id, jobId) => req('GET', '/repositories/' + id + '/index-jobs/' + jobId),
     ingest: (id, fullReindex = false) => req('POST', '/repositories/' + id + '/ingest?full_reindex=' + fullReindex),
     search: (id, query, limit = 20, profile = 'hybrid') => req('GET', '/repositories/' + id + '/code/search?q=' + encodeURIComponent(query) + '&limit=' + limit + '&profile=' + encodeURIComponent(profile)),
   },

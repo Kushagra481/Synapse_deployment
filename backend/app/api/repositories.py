@@ -19,7 +19,8 @@ from app.models.evaluation import RetrievalEvalCase, RetrievalEvalRun
 from app.models.membership import ProjectMembership
 from app.api.dependencies import require_repository_editor, require_repository_owner
 from app.models.repository_remote import RepositoryRemote
-from app.services import remote_clone
+from app.services import index_jobs, remote_clone
+from app.models.index_job import IndexJob
 import asyncio
 import uuid
 
@@ -163,6 +164,8 @@ async def delete_repository(repo_id: str, db: AsyncSession = Depends(get_db)):
     repo = await db.get(Repository, repo_id)
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
+    if await index_jobs.active_job(db, repo_id):
+        raise HTTPException(status_code=409, detail="Wait for the running indexing job to finish before deleting.")
     graph_result = await delete_repository_graph(repo_id)
     if graph_result in {"failed", "unavailable"}:
         raise HTTPException(
@@ -178,6 +181,7 @@ async def delete_repository(repo_id: str, db: AsyncSession = Depends(get_db)):
         delete(ProjectMembership).where(ProjectMembership.repository_id == repo_id)
     )
     await db.execute(delete(RepositoryRemote).where(RepositoryRemote.repository_id == repo_id))
+    await db.execute(delete(IndexJob).where(IndexJob.repository_id == repo_id))
     index_state = await db.get(RepositoryIndexState, repo_id)
     if index_state:
         await db.delete(index_state)
@@ -238,6 +242,61 @@ async def ingest_repository(
     except RepositoryIndexError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"ingestion_status": "completed", **result}
+
+
+@router.post(
+    "/{repo_id}/index-jobs",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_repository_editor)],
+)
+async def start_index_job(
+    repo_id: str,
+    request: Request,
+    full_reindex: bool = Query(False, description="Re-parse every eligible file."),
+    pull: bool = Query(False, description="Fetch the latest remote commit first (cloned repositories only)."),
+    db: AsyncSession = Depends(get_db),
+):
+    """Start indexing in the background; poll GET /index-jobs/{job_id} for progress."""
+    repository = await db.get(Repository, repo_id)
+    if not repository:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    if pull and not await db.get(RepositoryRemote, repo_id):
+        raise HTTPException(status_code=409, detail="This repository has no remote to pull from.")
+    try:
+        job = await index_jobs.enqueue(
+            db,
+            repo_id,
+            full_reindex=full_reindex,
+            pull_remote=pull,
+            requested_by=getattr(request.state, "principal", None),
+        )
+    except index_jobs.JobConflict as conflict:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(conflict), "job": index_jobs.job_to_dict(conflict.job)},
+        ) from None
+    return index_jobs.job_to_dict(job)
+
+
+@router.get("/{repo_id}/index-jobs")
+async def list_index_jobs(
+    repo_id: str, limit: int = Query(10, ge=1, le=50), db: AsyncSession = Depends(get_db)
+):
+    rows = await db.scalars(
+        select(IndexJob)
+        .where(IndexJob.repository_id == repo_id)
+        .order_by(IndexJob.created_at.desc())
+        .limit(limit)
+    )
+    return {"items": [index_jobs.job_to_dict(job) for job in rows.all()]}
+
+
+@router.get("/{repo_id}/index-jobs/{job_id}")
+async def get_index_job(repo_id: str, job_id: str, db: AsyncSession = Depends(get_db)):
+    job = await db.get(IndexJob, job_id)
+    if not job or job.repository_id != repo_id:
+        raise HTTPException(status_code=404, detail="Indexing job not found")
+    return index_jobs.job_to_dict(job)
 
 
 @router.get("/{repo_id}/index", response_model=RepositoryIndexStatus)

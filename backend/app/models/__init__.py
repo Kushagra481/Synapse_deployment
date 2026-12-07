@@ -13,6 +13,7 @@ from app.models.audit import AuditEvent
 from app.models.membership import ProjectMembership
 from app.models.user_account import UserAccount
 from app.models.repository_remote import RepositoryRemote
+from app.models.index_job import IndexJob
 
 __all__ = [
     "Base",
@@ -40,4 +41,5 @@ __all__ = [
     "ProjectMembership",
     "UserAccount",
     "RepositoryRemote",
+    "IndexJob",
 ]

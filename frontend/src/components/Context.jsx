@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import ContextGraph from './graph/ContextGraph'
 import { handoffRecords } from '../lib/graphLayout'
@@ -24,37 +24,55 @@ export default function Context({ repo, addToast, canEdit = false }) {
     }
   }
 
+  const [job, setJob] = useState(null)
+  const pollRef = useRef(null)
+  const stopPolling = () => { if (pollRef.current) { clearTimeout(pollRef.current); pollRef.current = null } }
+
+  const follow = jobId => {
+    stopPolling()
+    const tick = async () => {
+      try {
+        const current = await api.repos.indexJob(repo.id, jobId)
+        setJob(current)
+        if (current.status === 'completed' || current.status === 'failed') {
+          setIndexing(false)
+          await refreshIndex()
+          if (current.status === 'completed') addToast(`Indexed ${current.result?.file_count ?? 0} files and ${current.result?.symbol_count ?? 0} symbols`)
+          else addToast(current.error || 'Indexing failed', 'error')
+          return
+        }
+        pollRef.current = setTimeout(tick, 1000)
+      } catch (error) {
+        setIndexing(false)
+        addToast(error.message, 'error')
+      }
+    }
+    setIndexing(true)
+    tick()
+  }
+
   useEffect(() => {
     refreshIndex()
+    setJob(null)
+    api.repos.indexJobs(repo.id, 1)
+      .then(({ items }) => { const latest = items?.[0]; if (latest && (latest.status === 'queued' || latest.status === 'running')) follow(latest.id) })
+      .catch(() => {})
+    return stopPolling
   }, [repo.id])
 
-  const ingest = async (fullReindex = false) => {
+  const ingest = async (fullReindex = false, pull = false) => {
     setIndexing(true)
     try {
-      const summary = await api.repos.ingest(repo.id, fullReindex)
-      setIndex(await api.repos.index(repo.id))
-      addToast(`Indexed ${summary.file_count} files and ${summary.symbol_count} symbols`)
+      const started = await api.repos.startIndexJob(repo.id, { fullReindex, pull })
+      setJob(started)
+      follow(started.id)
     } catch (error) {
-      addToast(error.message, 'error')
-      await refreshIndex()
-    } finally {
       setIndexing(false)
+      addToast(error.message, 'error')
     }
   }
 
-  const pullLatest = async () => {
-    setIndexing(true)
-    try {
-      const fetched = await api.repos.fetch(repo.id)
-      addToast(`Pulled ${fetched.commit_sha.slice(0, 12)}; re-indexing…`)
-    } catch (error) {
-      addToast(error.message, 'error')
-      setIndexing(false)
-      return
-    }
-    setIndexing(false)
-    await ingest(false)
-  }
+  const pullLatest = () => ingest(false, true)
 
   const search = async () => {
     if (query.trim().length < 2) return addToast('Enter at least two characters to search', 'error')
@@ -128,6 +146,7 @@ export default function Context({ repo, addToast, canEdit = false }) {
           </button>
         </div>}
       </div>
+      {job && (job.status === 'queued' || job.status === 'running') && <JobProgress job={job} />}
       {index?.indexed_commit_sha && <p className="text-muted">Indexed commit: <span className="monospace">{index.indexed_commit_sha.slice(0, 12)}</span> · {index.indexed_at ? new Date(index.indexed_at).toLocaleString() : ''}</p>}
       {index && <p className="text-muted" style={{ marginTop: 6 }}>Embeddings: {index.embedding_status || 'not configured'} ({index.embedding_count || 0}) · Graph sync: {index.graph_sync_status || 'pending'}</p>}
       {index?.working_tree_dirty && <p className="text-muted" style={{ color: 'var(--accent-amber)', marginTop: 6 }}>The working tree had local changes when this snapshot was indexed.</p>}
@@ -206,4 +225,31 @@ export default function Context({ repo, addToast, canEdit = false }) {
       <p className="text-muted" style={{ marginTop: 10 }}>Token count is an estimate, not a model-specific tokenizer count. Saved memory summaries may be sent to Jev when configured. Code is scored locally by default; Jev code reranking and source embeddings each require separate server-side opt-in because they send bounded source snippets to external providers.</p>
     </section>}
   </>
+}
+
+
+const PHASE_LABEL = {
+  queued: 'Waiting to start',
+  fetching: 'Pulling latest commit',
+  scanning: 'Listing files',
+  parsing: 'Reading and parsing files',
+  embedding: 'Computing embeddings',
+  writing: 'Saving the index',
+  graph: 'Updating the code graph',
+  done: 'Finishing',
+}
+
+function JobProgress({ job }) {
+  const label = PHASE_LABEL[job.phase] || job.phase
+  const counts = job.files_total ? ` · ${job.files_done} / ${job.files_total} files` : ''
+  return <div className="job-progress" role="status" aria-live="polite">
+    <div className="job-progress-head">
+      <span>{label}{counts}</span>
+      {job.percent != null && <span className="monospace">{job.percent}%</span>}
+    </div>
+    <div className="progress-track" aria-hidden="true">
+      <div className={'progress-fill' + (job.percent == null ? ' indeterminate' : '')} style={job.percent == null ? undefined : { width: job.percent + '%' }} />
+    </div>
+    {job.current_path && <p className="text-muted truncate monospace" style={{ marginTop: 6, fontSize: 12 }} title={job.current_path}>{job.current_path}</p>}
+  </div>
 }

@@ -104,6 +104,8 @@ class Settings(BaseSettings):
     REMOTE_CLONE_DIR: str = ".repo_cache/remote"
     REMOTE_CLONE_MAX_MB: int = 500
     REMOTE_CLONE_TIMEOUT_SECONDS: int = 300
+    # Background indexing jobs that may run at once in one API process.
+    INDEX_MAX_CONCURRENT_JOBS: int = 1
 
     # ── Logging ───────────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
