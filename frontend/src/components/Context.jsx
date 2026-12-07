@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
+import ContextGraph from './graph/ContextGraph'
+import { handoffRecords } from '../lib/graphLayout'
 
 export default function Context({ repo, addToast, canEdit = false }) {
   const [task, setTask] = useState('')
@@ -12,6 +14,7 @@ export default function Context({ repo, addToast, canEdit = false }) {
   const [searchProfile, setSearchProfile] = useState('hybrid')
   const [searchResults, setSearchResults] = useState(null)
   const [searching, setSearching] = useState(false)
+  const records = useMemo(() => handoffRecords(result), [result])
 
   const refreshIndex = async () => {
     try {
@@ -83,6 +86,7 @@ export default function Context({ repo, addToast, canEdit = false }) {
   return <>
     <div className="page-header">
       <div>
+        <p className="eyebrow">Agent handoff</p>
         <h1 className="page-title">Repository context</h1>
         <p className="page-subtitle">Index code, search symbols, and build a task-specific agent handoff.</p>
       </div>
@@ -149,12 +153,13 @@ export default function Context({ repo, addToast, canEdit = false }) {
               </div>
               <span className="badge badge-accepted">{item.relevance_score.toFixed(2)}</span>
             </div>
-            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 300, overflow: 'auto', background: 'var(--bg-elevated)', borderRadius: 8, padding: 12, fontSize: 12 }}>{item.source_text}</pre>
+            <pre className="code-block" style={{ maxHeight: 300 }} tabIndex={0}>{item.source_text}</pre>
           </article>)}
       </div>}
     </section>
 
-    <section className="card" style={{ padding: 22, marginBottom: 18 }}>
+    <section className="card" style={{ padding: 22, marginBottom: 18 }} aria-labelledby="handoff-heading">
+      <h2 id="handoff-heading" style={{ fontSize: 16, marginBottom: 12 }}>Build a handoff</h2>
       <div className="form-group">
         <label className="form-label" htmlFor="task">What is the next agent working on?</label>
         <textarea id="task" className="form-textarea" rows="3" maxLength="6000" placeholder="e.g. Add OAuth login and update the settings screen" value={task} onChange={event => setTask(event.target.value)} />
@@ -177,7 +182,10 @@ export default function Context({ repo, addToast, canEdit = false }) {
           <button className="btn btn-primary" onClick={copy}>Copy handoff</button>
         </div>
       </div>
-      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 560, overflow: 'auto', background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 8, padding: 18, fontFamily: 'JetBrains Mono, monospace', fontSize: 12.5, lineHeight: 1.65, color: 'var(--text-secondary)' }}>{result.text}</pre>
+      <div className="handoff-grid">
+        <pre className="code-block" style={{ maxHeight: 560 }} tabIndex={0} aria-label="Handoff Markdown">{result.text}</pre>
+        <div><ContextGraph projectName={repo.name} records={records} caption={`Records included in this ${result.estimated_tokens.toLocaleString()}-token handoff`} /><p className="text-muted" style={{ marginTop: 8 }}>{result.omitted_items > 0 ? `${result.omitted_items} lower-ranked record(s) did not fit the budget and are not shown.` : 'Every available record fit within the budget.'}</p></div>
+      </div>
       <p className="text-muted" style={{ marginTop: 10 }}>Token count is an estimate, not a model-specific tokenizer count. Saved memory summaries may be sent to Jev when configured. Code is scored locally by default; Jev code reranking and source embeddings each require separate server-side opt-in because they send bounded source snippets to external providers.</p>
     </section>}
   </>

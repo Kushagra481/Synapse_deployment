@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-from pathlib import PurePosixPath
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,8 +6,8 @@ from app.models.memory import ProjectMemory, Bug
 from app.models.repository import Repository
 from app.schemas.memory import ProjectMemoryCreate, ProjectMemoryResponse, ProjectMemoryUpdate, BugCreate, BugUpdate, BugResponse
 from app.models.memory_fact import ProjectMemoryFact
-from app.models.code_index import IndexedFile, RepositoryIndexState
 from app.schemas.memory_fact import MemoryFactCreate, MemoryFactCreateResponse, MemoryFactResponse
+from app.services.memory_facts import FactError, create_fact, soft_delete_fact
 
 router = APIRouter()
 from app.api.dependencies import require_repository_editor
@@ -171,98 +169,10 @@ async def create_memory_fact(
     repo_id: str, payload: MemoryFactCreate, db: AsyncSession = Depends(get_db)
 ):
     await _repo(db, repo_id)
-    topic_key = payload.topic_key.strip().lower()
-    if not topic_key:
-        raise HTTPException(status_code=422, detail="A stable topic key is required.")
-    source_file = None
-    source_sha = None
-    source_commit = payload.source_commit_sha
-    if payload.source_type == "repository_file":
-        if not payload.source_file_path:
-            raise HTTPException(
-                status_code=422,
-                detail="Repository-file facts require a relative source file path.",
-            )
-        normalized_path = payload.source_file_path.replace("\\", "/").strip()
-        parsed_path = PurePosixPath(normalized_path)
-        if parsed_path.is_absolute() or any(
-            part in {"", ".", ".."} for part in parsed_path.parts
-        ):
-            raise HTTPException(status_code=422, detail="Source file path must be repository-relative.")
-        source_file = await db.scalar(
-            select(IndexedFile).where(
-                IndexedFile.repository_id == repo_id,
-                IndexedFile.relative_path == parsed_path.as_posix(),
-            )
-        )
-        index_state = await db.get(RepositoryIndexState, repo_id)
-        if not source_file or not index_state or not index_state.indexed_commit_sha:
-            raise HTTPException(status_code=422, detail="Index the cited file before recording this fact.")
-        if source_commit and source_commit != source_file.indexed_commit_sha:
-            raise HTTPException(
-                status_code=409,
-                detail="The cited commit does not match the indexed source snapshot.",
-            )
-        source_commit = source_file.indexed_commit_sha
-        source_sha = source_file.content_sha256
-    elif payload.source_file_path or payload.source_commit_sha:
-        raise HTTPException(
-            status_code=422,
-            detail="File path and commit provenance are only valid for repository-file facts.",
-        )
-
-    prior = (
-        await db.scalars(
-            select(ProjectMemoryFact).where(
-                ProjectMemoryFact.repository_id == repo_id,
-                ProjectMemoryFact.topic_key == topic_key,
-                ProjectMemoryFact.deleted_at.is_(None),
-                ProjectMemoryFact.superseded_by_id.is_(None),
-            )
-        )
-    ).all()
-    superseded = None
-    if payload.supersedes_fact_id:
-        superseded = await db.get(ProjectMemoryFact, payload.supersedes_fact_id)
-        if (
-            not superseded
-            or superseded.repository_id != repo_id
-            or superseded.deleted_at is not None
-            or superseded.superseded_by_id is not None
-        ):
-            raise HTTPException(status_code=404, detail="Active fact to supersede was not found.")
-        if superseded.topic_key != topic_key:
-            raise HTTPException(status_code=422, detail="A replacement fact must use the same topic key.")
-        prior = [fact for fact in prior if fact.id != superseded.id]
-
-    fact = ProjectMemoryFact(
-        repository_id=repo_id,
-        title=payload.title.strip(),
-        content=payload.content.strip(),
-        fact_type=payload.fact_type.strip(),
-        topic_key=topic_key,
-        source_type=payload.source_type,
-        source_ref=payload.source_ref,
-        evidence_quote=payload.evidence_quote,
-        source_file_path=source_file.relative_path if source_file else None,
-        source_commit_sha=source_commit,
-        source_content_sha256=source_sha,
-        confidence=payload.confidence,
-        verified=payload.verified,
-        conflict_status="needs_review" if prior else "clear",
-        conflicts_with=[row.id for row in prior],
-    )
-    db.add(fact)
-    await db.flush()
-    conflict_ids = [row.id for row in prior]
-    for previous in prior:
-        previous.conflict_status = "needs_review"
-        previous.conflicts_with = list(set((previous.conflicts_with or []) + [fact.id]))
-    if superseded:
-        superseded.superseded_by_id = fact.id
-        superseded.is_stale = True
-        superseded.conflict_status = "superseded"
-        superseded.conflicts_with = []
+    try:
+        fact, conflict_ids = await create_fact(db, repo_id, payload)
+    except FactError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from None
     await db.commit()
     await db.refresh(fact)
     return {"fact": fact, "conflicts": conflict_ids}
@@ -276,23 +186,7 @@ async def create_memory_fact(
 async def soft_delete_memory_fact(
     repo_id: str, fact_id: str, db: AsyncSession = Depends(get_db)
 ):
-    fact = await db.get(ProjectMemoryFact, fact_id)
-    if not fact or fact.repository_id != repo_id or fact.deleted_at is not None:
+    if not await soft_delete_fact(db, repo_id, fact_id):
         raise HTTPException(status_code=404, detail="Memory fact not found")
-    conflict_ids = list(fact.conflicts_with or [])
-    fact.deleted_at = datetime.now(timezone.utc)
-    fact.conflicts_with = []
-    for conflict_id in conflict_ids:
-        other = await db.get(ProjectMemoryFact, conflict_id)
-        if (
-            not other
-            or other.repository_id != repo_id
-            or other.deleted_at is not None
-            or fact.id not in (other.conflicts_with or [])
-        ):
-            continue
-        other.conflicts_with = [value for value in other.conflicts_with if value != fact.id]
-        if not other.conflicts_with:
-            other.conflict_status = "clear"
     await db.commit()
     return None

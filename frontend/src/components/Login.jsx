@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
+import { BrandMark } from './ui'
 
 export default function Login({ configured, onLogin }) {
   const [username, setUsername] = useState('')
@@ -22,12 +23,12 @@ export default function Login({ configured, onLogin }) {
     }
   }
 
-  return <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 20, background: 'var(--bg-base)' }}>
-    <section className="card" style={{ width: 'min(420px, 100%)', padding: 28 }}>
+  return <main className="login">
+    <section className="card login-card">
       <div className="sidebar-logo" style={{ padding: '0 0 20px', marginBottom: 22 }}>
-        <div className="logo-icon">C</div><div className="logo-text">Context<span>OS</span></div>
+        <BrandMark /><div className="brand-text">Context<span>OS</span></div>
       </div>
-      <h1 className="page-title" style={{ fontSize: 20 }}>Sign in</h1>
+      <h1 className="page-title" style={{ fontSize: 22 }}>Sign in</h1>
       <p className="page-subtitle" style={{ marginBottom: 20 }}>Authenticate to access this workspace's repositories and saved context.</p>
       {!configured ? <div className="card" style={{ padding: 14, borderColor: 'rgba(245,158,11,.35)' }}>
         <strong style={{ color: 'var(--accent-amber)' }}>Authentication needs setup</strong>

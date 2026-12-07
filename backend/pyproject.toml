@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "contextos"
+version = "0.1.0"
+description = "Save project context and build token-budgeted handoff packets for coding agents."
+readme = "README.md"
+requires-python = ">=3.10"
+# The framework package uses only the Python standard library.
+dependencies = []
+# No license is declared yet: choosing one is a maintainer decision.
+# Each listed version is exercised by .github/workflows/ci.yml (package job).
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools]
+# Only the framework package is distributed. The FastAPI server (`app`),
+# migrations, and scripts keep running from this directory with requirements.txt.
+packages = ["contextos"]
+
+[tool.setuptools.package-data]
+contextos = ["py.typed"]
